@@ -353,8 +353,8 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   /** after the platform sheet: start playing now, or plan a replay in Backlog — the platform decides the section */
   const confirmPlatform = (mode: 'start' | 'replay', platform: string, coop: boolean) => guard(async () => {
     const section = sectionOf(platform, settings.retroPlatforms ?? undefined);
-    if (mode === 'start') await updateItem(item.id, { status: 'playing', platform, coop, section, progress: 0, started_on: localDay(new Date().toISOString()), run_started_at: new Date().toISOString(), up_next: false } as never);
-    else await updateItem(item.id, { status: 'backlog', rewatch: true, platform, coop, section, progress: null, position: backlogCount } as never);
+    if (mode === 'start') await updateItem(item.id, { status: 'playing', platform, coop, ...(coop ? {} : { coop_with: null }), section, progress: 0, started_on: localDay(new Date().toISOString()), run_started_at: new Date().toISOString(), up_next: false } as never);
+    else await updateItem(item.id, { status: 'backlog', rewatch: true, platform, coop, coop_with: null, section, progress: null, position: backlogCount } as never);
   })();
   /** "Watched": logs the viewing with today's date (it shows up in Watched) and opens My take to rate it */
   const watchedIt = guard(async () => {
@@ -655,14 +655,14 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
           // Steam shows with the playthrough it belongs to: the tab's own platform when an earlier run is open
           const pcLike = (x: string | null | undefined) => ['pc', 'steam-deck'].includes(String(x ?? ''));
           const sel = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null;
-          if (sel) return pcLike((sel as { platform?: string | null }).platform);
+          if (sel) return pcLike((sel as { platform?: string | null }).platform ?? (item as { platform?: string | null }).platform) || (!(sel as { platform?: string | null }).platform && item.section === 'pc');
           return item.section === 'pc' || pcLike((item as { platform?: string | null }).platform) || (!isPlaying && !planned && logs.some((l) => pcLike((l as { platform?: string | null }).platform)));
         })() && (   // every game in PC games (PC, Steam Deck, PS VR2 on PC…)
           <SteamCard item={item as never} ready={full} ttbMain={ttb?.main}
             firstRun={!item.rewatch && logs.filter((l) => !l.dropped).length === (item.status === 'done' ? 1 : 0)}
             lastFinished={logs.filter((l) => !l.dropped).map((l) => l.watched_at).sort().slice(-1)[0] ?? null}
             onStart={() => startPlaying()}
-            onReplay={guard(async () => { const now = new Date().toISOString(); await updateItem(item.id, { status: 'playing', rewatch: true, progress: 0, run_started_at: now, started_on: localDay(now), up_next: false } as never); })}
+            onReplay={guard(async () => { const now = new Date().toISOString(); await updateItem(item.id, { status: 'playing', rewatch: true, progress: 0, coop: false, coop_with: null, run_started_at: now, started_on: localDay(now), up_next: false } as never); })}
             onPatch={(patch) => { const was = item as { steam_complete?: boolean; steam_appid?: number | null }; const { _local, ...rest } = patch as Record<string, unknown> & { _local?: boolean }; void _local; setItem({ ...item, ...rest } as never);
               if (patch._local) { onChanged(); return; }
               if (patch.overrides) updateItem(item.id, { overrides: patch.overrides } as never).then(onChanged).catch(() => undefined);

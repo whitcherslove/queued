@@ -346,7 +346,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
     const now = new Date().toISOString();
     try {
       if (kind === 'off') await updateItem(it.id, { overrides: { ...((it.overrides as object) ?? {}), steam_hint_off: now } } as never);
-      else await updateItem(it.id, { status: 'playing', progress: 0, run_started_at: now, started_on: now.slice(0, 10), up_next: false, ...(kind === 'replay' ? { rewatch: true } : {}) } as never);
+      else await updateItem(it.id, { status: 'playing', progress: 0, run_started_at: now, started_on: now.slice(0, 10), up_next: false, ...(kind === 'replay' ? { rewatch: true, coop: false, coop_with: null } : {}) } as never);   // a new run: its own co-op
       if (kind !== 'off') notify(kind === 'start' ? 'Moved to Playing ✓' : 'Replay started ✓');
       load();
     } catch { notify('Couldn’t save — try again'); }
