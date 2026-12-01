@@ -529,11 +529,12 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                 {open && (
                   <div className="season-body">
                     <div className="row between"><span className="muted small">{rating ? 'Rated on ' + longDate(rating.rated_at) : 'Not rated yet'}</span>
-                      {aired > 0 && <button className="btn sm" onClick={() => applyMarks(list.filter((e) => e.air_date && e.air_date <= today && (allSeen || !runSeen(e.s ?? s.n, e.n))).map((e) => ({ season: e.s ?? s.n, episode: e.n })), !allSeen)}>{allSeen ? 'Unmark all' : 'Mark season watched'}</button>}</div>
+                      {aired > 0 && !onFirst && <button className="btn sm" onClick={() => applyMarks(list.filter((e) => e.air_date && e.air_date <= today && (allSeen || !runSeen(e.s ?? s.n, e.n))).map((e) => ({ season: e.s ?? s.n, episode: e.n })), !allSeen)}>{allSeen ? 'Unmark all' : 'Mark season watched'}</button>}</div>
                     {rateFocus === s.n && <span className="just-finished">Season {s.n} finished · rate it</span>}
+                    {onFirst && !firstCovers(s.n) && !marks.some((m) => m.season === s.n && inRun(m.watched_at, runs, selIdx)) ? <span className="muted small">Not in this watch — nothing to rate here.</span> : <>
                     <div id={'season-rate-' + s.n} className={rateFocus === s.n ? 'rate-focus' : undefined}><RatingTiles label={'Season ' + s.n + ' rating'} value={rating?.tier ?? null} onPick={(v) => guard(async () => { await setSeasonRating(s.n, { tier: v }); })()} /></div>
                     <div className="score-row">
-                      <ScoreStepper size="sm" label="Season score" value={rating?.score ?? null} scale={scale} onChange={(sc) => { setRatings((r) => { const o = r.filter((x) => !(x.season === s.n && sameRun(x.run_key, tabKey))); return o.concat([{ library_id: item.id, season: s.n, tier: rating?.tier ?? null, score: sc, rated_at: today, run_key: tabKey }]); }); setSeasonRating(s.n, { score: sc }); }} /></div>
+                      <ScoreStepper size="sm" label="Season score" value={rating?.score ?? null} scale={scale} onChange={(sc) => { setRatings((r) => { const o = r.filter((x) => !(x.season === s.n && sameRun(x.run_key, tabKey))); return o.concat([{ library_id: item.id, season: s.n, tier: rating?.tier ?? null, score: sc, rated_at: today, run_key: tabKey }]); }); setSeasonRating(s.n, { score: sc }); }} /></div></>}
                     <div className="ep-list">
                       {list.length === 0 && <span className="muted small">{ready ? 'No episodes announced yet.' : 'Loading episodes…'}</span>}
                       {list.map((e) => {
