@@ -158,7 +158,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const pastRun = hasTabs && selIdx >= 0 && selIdx !== stateRunIdx ? runs[selIdx] : null;
   const firstLog = pastRun ? pastRun.logs[pastRun.logs.length - 1] ?? null : null;   // the entry that closed that viewing
   const onFirst = !!pastRun;   // an earlier viewing is shown
-  const curKey = rewatchNow && since ? since : FIRST_RUN;
+  // the viewing going on: a rewatch → its start; otherwise the latest viewing (a new season continues it)
+  const curKey = rewatchNow && since ? since : (runs.filter((r) => !r.current).slice(-1)[0]?.key ?? FIRST_RUN);
   const tabKey = pastRun ? pastRun.key : curKey;
   const ratingsTab = ratings.filter((r) => sameRun(r.run_key, tabKey));
   const firstCovers = (n: number) => !!pastRun && pastRun.logs.some((l) => !l.dropped && (() => { const ls = logSeasons(l); return !ls || ls.includes(n); })());
@@ -223,7 +224,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const singleOf = (l: { scope?: string; season_from?: number | null; season_to?: number | null; seasons?: number[] | null }) => { const ls = logSeasons(l); return ls && ls.length === 1 ? ls[0] : null; };
   const setLogRating = async (l: ItemLog, patch: { tier?: string | null; score?: number | null }) => {
     await updateLog(l.id, patch);
-    const n = singleOf(l); if (n != null) await saveSeasonRating(item.id, n, patch, since && l.watched_at >= since && rewatchNow ? since : FIRST_RUN);
+    const n = singleOf(l); if (n != null) await saveSeasonRating(item.id, n, patch, l.run_key ?? FIRST_RUN);   // the season rating of the viewing this entry belongs to
   };
   const setSeasonRating = async (n: number, patch: { tier?: string | null; score?: number | null }) => {
     await saveSeasonRating(item.id, n, patch, tabKey);
