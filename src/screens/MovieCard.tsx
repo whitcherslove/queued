@@ -510,7 +510,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
               const ph = <>
                 <span className="state-pill" data-state={pastSel.dropped ? 'dropped' : 'watched'}>{pastSel.dropped ? 'Dropped' : book ? 'Read' : game ? 'Finished' : 'Watched'}</span>
                 <span className="state-title">{W.doneOn} {longDate(pastSel.watched_at)}</span>
-                {game && lp && <span className="plat-line"><span>Played on</span><PlatformIcon k={lp} size={16} />{co && <span className="coop-icon" role="img" aria-label="Co-op">👥</span>}</span>}
+                {game && lp && <span className="plat-line"><span>Played on</span><PlatformIcon k={lp} size={16} />{co && <span className="coop-icon" role="img" aria-label="Co-op">{Ico.coop}</span>}</span>}
                 {book && (pastSel as { format?: string | null }).format && <span className="plat-line"><span>Read in</span><FormatIcon f={(pastSel as { format?: string | null }).format as never} /><span>{formatLabel((pastSel as { format?: string | null }).format as never)}</span></span>}
               </>;
               return <button className="state-head" aria-expanded={takeOpen} onClick={() => setTakeOpen(!takeOpen)}><span className="state-head-text">{ph}</span><ChevBtn open={takeOpen} /></button>;
@@ -657,7 +657,8 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
           const pcLike = (x: string | null | undefined) => ['pc', 'steam-deck'].includes(String(x ?? ''));
           const sel = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null;
           if (sel) return pcLike((sel as { platform?: string | null }).platform ?? (item as { platform?: string | null }).platform) || (!(sel as { platform?: string | null }).platform && item.section === 'pc');
-          return item.section === 'pc' || pcLike((item as { platform?: string | null }).platform) || (!isPlaying && !planned && logs.some((l) => pcLike((l as { platform?: string | null }).platform)));
+          if (!runNow && last) { const lp = (last as { platform?: string | null }).platform; return lp ? pcLike(lp) : item.section === 'pc' || pcLike((item as { platform?: string | null }).platform); }
+          return item.section === 'pc' || pcLike((item as { platform?: string | null }).platform);
         })() && (   // every game in PC games (PC, Steam Deck, PS VR2 on PC…)
           <SteamCard item={item as never} ready={full} ttbMain={ttb?.main}
             firstRun={!item.rewatch && logs.filter((l) => !l.dropped).length === (item.status === 'done' ? 1 : 0)}
