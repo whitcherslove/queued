@@ -47,6 +47,14 @@ export const EXT_ICON = EXT;
 
 const PIN = <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4.5l4.5 4.5-3 1.5-3.5 3.5.5 4-1.5 1.5-3.5-3.5L4 20M8.5 11.5L12.5 15.5M15 4.5L12 7.5 8.5 7 7 8.5l3.5 3.5" /></svg>;
 
+/** "22 Apr 2026", "in 12 days", plus the country when it isn't the US */
+function digitalText(d: { date: string; country: string } | null | undefined): string {
+  if (!d?.date) return '';
+  const days = Math.ceil((new Date(d.date + 'T12:00:00').getTime() - Date.now()) / 864e5);
+  const when = days > 0 && days <= 60 ? 'in ' + days + (days === 1 ? ' day' : ' days') : new Date(d.date + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return when + (d.country && d.country !== 'US' ? ' · ' + d.country : '');
+}
+
 export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext, enterFrom, openTake, initial, initialLogs, initialOwned, settings, onClose, onChanged, onOpenOther, backlogCount }: Props) {
   const [item, setItem] = useState<LibItem | null>(initial ?? null);
   const [logsReady, setLogsReady] = useState(!!initial && !!initialLogs);
@@ -54,6 +62,12 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   const [logs, setLogs] = useState<ItemLog[]>(initialLogs ?? []);
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const [owned, setOwned] = useState<Record<string, Owned>>(initialOwned ?? {});
+  const [runSel, setRunSel] = useState<string>('now');
+  const [earlierOpen, setEarlierOpen] = useState(false);   // "+N earlier" in My take
+  const [vwAll, setVwAll] = useState(false);               // "N earlier" in Viewings   // the playthrough / viewing tab shown in My take
+  // Viewings: a card like My take, open by default; folding is remembered
+  const [viewOpen, setViewOpen] = useState(() => { try { return localStorage.getItem('queued.viewings') !== 'closed'; } catch { return true; } });
+  const toggleViewings = () => { const v = !viewOpen; setViewOpen(v); try { localStorage.setItem('queued.viewings', v ? 'open' : 'closed'); } catch { /* ignore */ } };
   const [takeOpen, setTakeOpen] = useState(!!openTake);
   const takePress = usePress(), aiPress = usePress(), seasonsPress = usePress(), statusPress = usePress(), collPress = usePress();
   const [confirmDrop, setConfirmDrop] = useState(false);
@@ -384,6 +398,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
     ['First published', t.year ? String(t.year) : ''], ['Ratings', bData?.ratings ? String(bData.ratings) : '']
   ] : [
     ['Country', shortCountries(data.countries)], ['Language', (data.language ?? '').toUpperCase()],
+    ['Digital release', digitalText(data.digital)],
     ['Budget', money(data.budget)], ['Box office', money(data.revenue)]
   ]) as [string, string][];
   const factsShown = facts.filter(([, v]) => v);
@@ -451,7 +466,65 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
         </div>
 
 
+        {/* Viewing / playthrough tabs: one per entry, plus the one going on now (a planned rewatch or a run in progress) */}
+        {(() => {
+          const runs = [...logs].sort((a, b) => a.watched_at.localeCompare(b.watched_at));
+          const hasCurrent = !!isPlaying || (planned && logs.length > 0);
+          if (runs.length + (hasCurrent ? 1 : 0) < 2) return null;
+          const first = game ? '1st run' : book ? '1st read' : '1st watch';
+          const label = (i: number) => (i === 0 ? first : W.rewatch + (i > 1 ? ' ' + i : ''));
+          const sel = hasCurrent ? runSel : runSel === runs[runs.length - 1]?.id ? 'now' : runSel;
+          // more than two: the last finished + the current one (or the last two); the rest behind "+N earlier"
+          const past = hasCurrent ? runs : runs.slice(0, -1);   // tabs other than the state card's
+          const shownPast = runs.length + (hasCurrent ? 1 : 0) <= 2 ? past : past.slice(-1);
+          const selPast = past.find((l) => l.id === sel);
+          if (selPast && !shownPast.includes(selPast)) shownPast.unshift(selPast);
+          const earlier = past.filter((l) => !shownPast.includes(l));
+          const tab = (l: (typeof runs)[number]) => label(runs.indexOf(l)) + ' · ' + l.watched_at.slice(0, 4) + (l.dropped ? ' · dropped' : '');
+          return (
+            <div className="run-tabs" role="tablist" aria-label={W.viewings}>
+              {earlier.length > 0 && <button className="more-chip" aria-expanded={earlierOpen} onClick={() => setEarlierOpen(!earlierOpen)}>{earlierOpen ? 'Hide earlier' : '+' + earlier.length + ' earlier'}</button>}
+              {shownPast.map((l) => (
+                <button key={l.id} role="tab" aria-selected={sel === l.id} className={sel === l.id ? 'on' : ''} onClick={() => setRunSel(l.id)}>{tab(l)}</button>
+              ))}
+              <button role="tab" aria-selected={sel === 'now'} className={sel === 'now' ? 'on' : ''} onClick={() => setRunSel('now')}>
+                {hasCurrent ? label(runs.length) + ' · ' + (isPlaying ? 'Now' : 'Planned') : label(runs.length - 1) + ' · ' + runs[runs.length - 1].watched_at.slice(0, 4)}</button>
+              {earlierOpen && earlier.length > 0 && <div className="earlier-list">{earlier.map((l) => { const et = tierOf(l.tier); return (
+                <button key={l.id} onClick={() => { setRunSel(l.id); setEarlierOpen(false); }}><span className="grow">{tab(l)}</span>
+                  {et && <span className="pill" style={{ background: et.color, color: '#17161A' }}>{et.label}</span>}</button>); })}</div>}
+            </div>
+          );
+        })()}
+        {(() => {
+          const l = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null;
+          const hasCurrent = !!isPlaying || (planned && logs.length > 0);
+          const latest = [...logs].sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0];
+          if (!l || (!hasCurrent && l.id === latest?.id)) return null;
+          const lt = tierOf(l.tier);
+          const lp = (l as { platform?: string | null }).platform, lc = (l as { coop?: boolean | null; coop_with?: string[] | null });
+          return (
+            <section className="card state-card past-run" data-state={l.dropped ? 'dropped' : 'watched'}>
+              <span className="state-head-text">
+                <span className="state-pill" data-state={l.dropped ? 'dropped' : 'watched'}>{l.dropped ? 'Dropped' : W.done}</span>
+                <span className="state-title">{W.doneOn} {longDate(l.watched_at)}</span>
+                {game && <span className="small muted row nowrap">{lp && <PlatformIcon k={lp} size={13} />}{lc.coop ? ' · co-op' + (lc.coop_with?.length ? ' with ' + lc.coop_with.map((id) => coopNames[id] ?? 'a friend').join(', ') : '') : ''}</span>}
+                {book && (l as { format?: string | null }).format && <span className="small muted row nowrap"><FormatIcon f={(l as { format?: string | null }).format as never} size={12} /></span>}
+              </span>
+              <div className="take-line static"><span className="take-label">My take</span>
+                {lt ? <span className="pill" style={{ background: lt.color, color: '#17161A' }}>{lt.label}</span> : <span className="muted small">No rating</span>}
+                {l.score != null && <ScoreRing value={l.score} scale={scale} size={30} fontSize={11} />}</div>
+              <RatingTiles value={l.tier} onPick={(v) => guard(async () => { const nv = l.tier === v ? null : v ?? null; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, tier: nv } : x))); await updateLog(l.id, { tier: nv }); })()} />
+              <div className="score-row"><span className="small strong">Score</span>
+                <ScoreStepper size="sm" label="Score" value={l.score ?? null} scale={scale} onChange={(sc) => guard(async () => { setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, score: sc } : x))); await updateLog(l.id, { score: sc }); })()} /></div>
+              <ListRow icon={Ico.rewatch} label={W.rewatch} onClick={() => guard(async () => { const v = !l.rewatch; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, rewatch: v } : x))); await updateLog(l.id, { rewatch: v }); })()}>
+                <span className={'switch' + (l.rewatch ? ' on' : '')}><span /></span></ListRow>
+            </section>
+          );
+        })()}
         {/* State card: where the movie is + what you can do with that state */}
+        {(() => { const l = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null; const hasCurrent = !!isPlaying || (planned && logs.length > 0);
+          const latest = [...logs].sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0];
+          return !l || (!hasCurrent && l.id === latest?.id); })() &&
         <section id="my-take" className={'card state-card' + (statusPress.pressed ? ' pressed' : '')} data-state={mState}>
           {(() => {
             const head = <>
@@ -579,19 +652,25 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
             <div className="quiet-row"><span className="small grow">{book ? 'Started it but didn’t finish? It goes to Read marked Dropped.' : game ? 'Started it but didn’t finish? It goes to Finished marked Dropped.' : 'Started it but didn’t finish? It goes to Watched marked Dropped.'}</span>
               <button className="link" onClick={() => setConfirmDrop(false)}>Cancel</button><button className="link danger" onClick={() => { setConfirmDrop(false); markDidntFinish(); }}>Drop</button></div>
           ) : (
-            <div className="quiet-row">
-              {(canWatchNow || isPlaying) && <button className="link" onClick={() => setPastOpen(true)}>⟲ Before</button>}
-              {isPlaying && <button className="link" onClick={guard(async () => { await updateItem(item.id, { status: 'backlog', position: backlogCount, started_on: null, run_started_at: null } as never); })}>↩ Backlog</button>}
-              {mState === 'outNow' && <button className="link" onClick={guard(async () => { await updateItem(item.id, { overrides: { ...(item.overrides ?? {}), shelved: true } } as never); })}>↩ Backlog</button>}
-              {mState === 'dropped' && <button className="link" onClick={guard(async () => { await updateItem(item.id, { status: logs.length ? 'done' : 'backlog', position: backlogCount }); })}>↺ Bring back</button>}
-              {(canWatchNow || isPlaying) && <button className="link danger end" onClick={() => setConfirmDrop(true)}>✕ Drop</button>}
+            <div className="take-actions">
+              {/* "{W.before}" lives in {W.viewings} now; here: Backlog, then Drop */}
+              {isPlaying && <button className="btn round" onClick={guard(async () => { await updateItem(item.id, { status: 'backlog', position: backlogCount, started_on: null, run_started_at: null } as never); })}>Backlog</button>}
+              {mState === 'outNow' && <button className="btn round" onClick={guard(async () => { await updateItem(item.id, { overrides: { ...(item.overrides ?? {}), shelved: true } } as never); })}>Backlog</button>}
+              {mState === 'dropped' && <button className="btn round" onClick={guard(async () => { await updateItem(item.id, { status: logs.length ? 'done' : 'backlog', position: backlogCount }); })}>Bring back</button>}
+              {(canWatchNow || isPlaying) && <button className="btn round drop" onClick={() => setConfirmDrop(true)}>Drop</button>}
             </div>
           ))}
-        </section>
+        </section>}
 
 
         {/* Steam: right under the status block — for every game in PC games */}
-        {game && (item.section === 'pc' || ['pc', 'steam-deck'].includes(String((item as { platform?: string | null }).platform ?? '')) || logs.some((l) => ['pc', 'steam-deck'].includes(String((l as { platform?: string | null }).platform ?? '')))) && (   // every game in PC games (PC, Steam Deck, PS VR2 on PC…)
+        {game && (() => {
+          // Steam shows with the playthrough it belongs to: the tab's own platform when an earlier run is open
+          const pcLike = (x: string | null | undefined) => ['pc', 'steam-deck'].includes(String(x ?? ''));
+          const sel = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null;
+          if (sel) return pcLike((sel as { platform?: string | null }).platform);
+          return item.section === 'pc' || pcLike((item as { platform?: string | null }).platform) || (!isPlaying && !planned && logs.some((l) => pcLike((l as { platform?: string | null }).platform)));
+        })() && (   // every game in PC games (PC, Steam Deck, PS VR2 on PC…)
           <SteamCard item={item as never} ready={full} ttbMain={ttb?.main}
             firstRun={!item.rewatch && logs.filter((l) => !l.dropped).length === (item.status === 'done' ? 1 : 0)}
             lastFinished={logs.filter((l) => !l.dropped).map((l) => l.watched_at).sort().slice(-1)[0] ?? null}
@@ -726,12 +805,9 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
         )}
 
         {(logs.length > 0 || item.status === 'backlog' || isPlaying) && (
-          <section className="card stack-sm">
-            <div className="sec-head wrap"><span className="h2">{W.viewings} <span className="muted small normal">{logs.length}</span></span>
-            <div className="act-chips">
-              {!(t.release_date && t.release_date > localDay(new Date().toISOString())) && <button className="act-chip" onClick={() => setPastOpen(true)}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>{W.before}</button>}
-              {logs.length > 0 && <button className={'act-chip' + (planned ? ' on' : '')} aria-pressed={planned} onClick={logRewatch}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3" /></svg>{planned ? W.rewatch + ' planned' : W.rewatch}</button>}
-            </div></div>
+          <section className="card stack-sm viewings-card">
+            <button className="viewings-head" aria-expanded={viewOpen} onClick={() => toggleViewings()}><span className="h2">{W.viewings} <span className="count-badge">{logs.length}</span></span><span className="grow" /><ChevBtn open={viewOpen} size={30} /></button>
+            {viewOpen && <>
             {/* Top row = where the movie is now, like on shows: a first viewing or a rewatch waiting in Backlog */}
             {isPlaying && (
               <div className="view-row">
@@ -749,6 +825,8 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
             )}
             {logs.map((l, i) => {
               const x = tierOf(l.tier);
+              // more than two: the latest two on show, the rest behind "N earlier"
+              if (!vwAll && logs.length > 2 && i >= 2) return i === 2 ? <button key="earlier" className="earlier-row" onClick={() => setVwAll(true)}>{logs.length - 2} earlier {W.viewings.toLowerCase()} ›</button> : null;
               return delView === l.id ? (
                 <div key={l.id} className="view-row"><span className="grow small strong">Delete the {longDate(l.watched_at)} {game ? 'playthrough' : book ? 'reading' : 'viewing'}?</span>
                   <button className="btn sm" onClick={() => setDelView(null)}>Cancel</button>
@@ -781,10 +859,15 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
                 </div>
               );
             })}
+            <div className="take-actions viewings-actions">
+              {!(t.release_date && t.release_date > localDay(new Date().toISOString())) && <button className="btn round" onClick={() => setPastOpen(true)}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>{W.before}</button>}
+              {logs.length > 0 && <button className={'btn round' + (planned ? ' on' : '')} aria-pressed={planned} onClick={logRewatch}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3" /></svg>{planned ? W.rewatch + ' planned' : W.rewatch}</button>}
+            </div>
+            </>}
           </section>
         )}
 
-        <FriendsOnTitle titleId={item.title_id} kind={game ? 'game' : book ? 'book' : 'movie'} />
+        <FriendsOnTitle titleId={item.title_id} kind={game ? 'game' : book ? 'book' : 'movie'} myScale={settings.scale ?? 5} />
         <section className={'card ai' + (aiPress.pressed ? ' pressed' : '')}>
           <button className="ai-head" {...aiPress.bind} onClick={() => setAiOpen(!aiOpen)} aria-expanded={aiOpen}>
             <span className="accent-text" aria-hidden="true">✦</span><span className="h2">Ask AI</span>
@@ -975,6 +1058,12 @@ export function EditDetails({ item, onClose, onSaved, onDeleted, kind = 'movie' 
   const refresh = async () => { setBusy(true); try { if (kind === 'game') await ensureGame(item.title.source_id, true); else if (kind === 'book') { const nt = await ensureBook(bookRef(item.title), true); if (nt.id !== item.title_id) await updateItem(item.id, { title_id: nt.id } as never); } else if (item.title.source === 'imdb') await ensureTitleByImdb(item.title.source_id, true); else await ensureTitle(kind, item.title.source_id, true); setNote('Info updated. Your own edits are kept.'); } catch { setNote('Couldn’t update right now. Try again later.'); } setBusy(false); };
   const clearEdits = async () => { await updateItem(item.id, { overrides: {} }); onSaved(); };
 
+  // your own Metascore / IMDb differs from the source's now → "IMDb now: 7.8 · Use it" (drops yours)
+  const sourceHint = (k: 'metascore' | 'imdb_rating', label: string) => {
+    const mine = (item.overrides as Record<string, unknown> | null)?.[k], src = (item.title as unknown as Record<string, unknown>)[k];
+    if (mine == null || src == null || Number(mine) === Number(src)) return null;
+    return <span className="muted small source-hint">{label} now: <strong>{String(src)}</strong> · <button type="button" className="link" onClick={() => setF({ ...f, [k]: String(src) })}>Use it</button></span>;
+  };
   const field = (k: keyof typeof f, label: string, mode: 'text' | 'numeric' | 'decimal', ph: string) => (
     <div className="stack-sm" key={k}><label htmlFor={'ed-' + k} className="muted small strong">{label}</label>
       <input id={'ed-' + k} className="text-input" inputMode={mode} value={f[k]} placeholder={ph} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></div>
@@ -1006,7 +1095,9 @@ export function EditDetails({ item, onClose, onSaved, onDeleted, kind = 'movie' 
         {field('directors', kind === 'tv' ? 'Created by' : kind === 'game' ? 'Developer' : kind === 'book' ? 'Author' : 'Director', 'text', 'Name, Name')}
         {field('genres', 'Genres', 'text', 'Drama, Comedy')}
         {kind !== 'book' && field('metascore', 'Metascore (0–100)', 'numeric', '64')}
+        {kind !== 'book' && sourceHint('metascore', 'Metascore')}
         {kind !== 'game' && kind !== 'book' && field('imdb_rating', 'IMDb (0–10)', 'decimal', '6.8')}
+        {kind !== 'game' && kind !== 'book' && sourceHint('imdb_rating', 'IMDb')}
         {kind === 'game' && field('ttb_main' as never, 'Time to beat, hours (your own — leave empty for IGDB)', 'decimal', '35')}
         {kind === 'game' && (item.overrides as { steam_appid?: number } | null)?.steam_appid !== undefined && (
           <div className="row nowrap steam-undo">

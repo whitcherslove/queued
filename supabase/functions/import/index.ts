@@ -94,8 +94,8 @@ async function finishGroup(admin: any, user: any, g: Group, t: any, basePos: num
   const watched = rows.filter((x) => x.rating && x.rating.toLowerCase() !== 'backlog' && x.watchedAt);
   const backlog = rows.filter((x) => !x.rating || x.rating.toLowerCase() === 'backlog');
   const fallback: Record<string, unknown> = {};
-  const src = rows.find((x) => x.metascore !== null) ; if (t.metascore === null && src) fallback.metascore = src.metascore;
-  const srcI = rows.find((x) => x.imdb !== null); if (t.imdb_rating === null && srcI) fallback.imdb_rating = srcI.imdb;
+  const src = rows.find((x) => x.metascore !== null) ; if (t.metascore === null && src) fallback.metascore_fb = src.metascore;   // a stand-in until the source knows it (not "yours")
+  const srcI = rows.find((x) => x.imdb !== null); if (t.imdb_rating === null && srcI) fallback.imdb_fb = srcI.imdb;
   const lastTier = watched.length ? TIER[(watched[watched.length - 1].rating ?? '').toLowerCase()] ?? null : null;
   void lastTier;
   const status = watched.length ? 'done' : 'backlog';
@@ -298,8 +298,8 @@ async function importTvGroup(admin: any, user: any, g: TvGroup, basePos: number)
   if (status === 'done' && logs.length && logs[logs.length - 1].dropped) status = 'dropped';
 
   const fallback: Record<string, unknown> = {};
-  const ms = rows.find((x) => x.metascore !== null); if (t.metascore === null && ms) fallback.metascore = ms.metascore;
-  const im = rows.find((x) => x.imdb !== null); if (t.imdb_rating === null && im) fallback.imdb_rating = im.imdb;
+  const ms = rows.find((x) => x.metascore !== null); if (t.metascore === null && ms) fallback.metascore_fb = ms.metascore;
+  const im = rows.find((x) => x.imdb !== null); if (t.imdb_rating === null && im) fallback.imdb_fb = im.imdb;
   const planPatch = plan === undefined ? {} : { plan_seasons: plan, plan_from: plan ? plan[0] : null, plan_to: plan ? plan[plan.length - 1] : null };
   const { data: existing } = await user.from('library').select('id').eq('title_id', t.id).maybeSingle();
   let libId: string;
@@ -318,7 +318,7 @@ async function importTvGroup(admin: any, user: any, g: TvGroup, basePos: number)
   const markRows = [...marks.entries()].map(([k, at]) => { const [s, e] = k.split(':').map(Number); return { library_id: libId, season: s, episode: e, watched_at: new Date(at).toISOString() }; });
   for (let i = 0; i < markRows.length; i += 500) { const e = await user.from('episode_marks').upsert(markRows.slice(i, i + 500), { onConflict: 'library_id,season,episode' }); if (e.error) throw e.error; }
   const rateRows = [...ratings.entries()].map(([n, v]) => ({ library_id: libId, season: n, tier: v.tier, rated_at: v.rated_at }));
-  if (rateRows.length) { const e = await user.from('season_ratings').upsert(rateRows, { onConflict: 'library_id,season' }); if (e.error) throw e.error; }
+  if (rateRows.length) { const e = await user.from('season_ratings').upsert(rateRows, { onConflict: 'library_id,season,run_key' }); if (e.error) throw e.error; }
   const chats: any[] = [];
   rows.forEach((x) => { if (x.ask) { chats.push({ library_id: libId, role: 'user', content: x.ask }); if (x.answer) chats.push({ library_id: libId, role: 'model', content: x.answer }); } });
   if (chats.length) { const { count } = await user.from('chats').select('id', { count: 'exact', head: true }).eq('library_id', libId); if (!count) await user.from('chats').insert(chats); }

@@ -44,9 +44,9 @@ async function fetchTv(db: any, id: string) {
   const sc = await omdbScores(imdbId);
   const seasons = (m.seasons ?? []).filter((x: any) => x.season_number > 0)
     .map((x: any) => ({ n: x.season_number, name: x.name, air_date: x.air_date || null, episode_count: x.episode_count || 0 }));
-  // series: OMDb almost never has a Metascore → ask Metacritic
-  const mcTv = sc.metascore === null ? await metacritic(db, 'tv', m.name, m.first_air_date ? Number(m.first_air_date.slice(0, 4)) : null).catch(() => null) : null;
-  if (mcTv) sc.metascore = mcTv.score;
+  // Metascore: Metacritic first (it's the source — OMDb repeats it late), OMDb's only when Metacritic has none
+  const mcTv = await metacritic(db, 'tv', m.name, m.first_air_date ? Number(m.first_air_date.slice(0, 4)) : null).catch(() => null);
+  if (mcTv?.score != null) sc.metascore = mcTv.score;
   const row = {
     kind: 'tv', source: 'tmdb', source_id: String(m.id), imdb_id: imdbId, title: m.name,
     release_date: m.first_air_date || null, year: m.first_air_date ? Number(m.first_air_date.slice(0, 4)) : null,
@@ -303,7 +303,7 @@ Deno.serve(async (req) => {
     const recentM = !relM || relM > Date.now() - 180 * 864e5;
     if (cached && !force && Date.now() - new Date(cached.fetched_at).getTime() < (recentM ? 864e5 : 30 * 864e5)) return Response.json({ title: cached }, { headers: CORS });
 
-    const r = await tmdbFetch('/movie/' + sourceId, { language: 'en-US', append_to_response: 'credits,external_ids' });
+    const r = await tmdbFetch('/movie/' + sourceId, { language: 'en-US', append_to_response: 'credits,external_ids,release_dates' });
     if (!r.ok) return Response.json({ error: 'TMDB ' + r.status }, { status: 502, headers: CORS });
     const m = await r.json();
     const imdbId = m.imdb_id || m.external_ids?.imdb_id || null;
@@ -327,7 +327,16 @@ Deno.serve(async (req) => {
       if (o.ok) { const oj = await o.json(); metascore = num(oj.Metascore); imdbRating = num(oj.imdbRating); }
     }
     let mcUrl: string | null = null;
-    if (metascore === null) { const mc = await metacritic(db, 'movie', m.title, m.release_date ? Number(m.release_date.slice(0, 4)) : null).catch(() => null); if (mc) { metascore = mc.score; mcUrl = mc.url; } }
+    // Metascore: Metacritic first (it's the source — OMDb repeats it late), OMDb's only when Metacritic has none
+    { const mc = await metacritic(db, 'movie', m.title, m.release_date ? Number(m.release_date.slice(0, 4)) : null).catch(() => null); if (mc) { if (mc.score != null) metascore = mc.score; mcUrl = mc.url; } }
+    // digital release (TMDB type 4): the US date, else the earliest anywhere
+    const digital = (() => {
+      const all: { c: string; d: string }[] = [];
+      for (const c of (m.release_dates?.results ?? []) as any[]) for (const x of c.release_dates ?? []) if (x.type === 4 && x.release_date) all.push({ c: c.iso_3166_1, d: String(x.release_date).slice(0, 10) });
+      const us = all.filter((x) => x.c === 'US').sort((a, b) => a.d.localeCompare(b.d))[0];
+      const any = all.sort((a, b) => a.d.localeCompare(b.d))[0];
+      return us ? { date: us.d, country: 'US' } : any ? { date: any.d, country: any.c } : null;
+    })();
 
     const row = {
       kind: 'movie', source: 'tmdb', source_id: String(m.id), imdb_id: imdbId,
@@ -343,7 +352,7 @@ Deno.serve(async (req) => {
       metascore: metascore !== null ? Math.round(metascore) : null,
       imdb_rating: imdbRating,
       data: {
-        mc_url: mcUrl,
+        mc_url: mcUrl, digital,
         cast: (m.credits?.cast ?? []).slice(0, 8).map((c: any) => ({ name: c.name, role: c.character })),
         collection: m.belongs_to_collection ? { id: m.belongs_to_collection.id, name: m.belongs_to_collection.name, parts } : null,
         countries: (m.production_countries ?? []).map((c: any) => c.name),

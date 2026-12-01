@@ -4,11 +4,12 @@ import { TIERS } from '../lib/scores';
 import Avatar from './Avatar';
 import PlatformIcon from './PlatformIcon';
 import ProgressLine from './ProgressLine';
+import TheirScore from './TheirScore';
 import Platinum from './Platinum';
 import { SteamPerfect } from './SteamCard';
 
 /** "Friends" in a card: who's in it now (with progress), who finished it (with rating), who has it in the backlog. */
-export default function FriendsOnTitle({ titleId, kind }: { titleId: string | null | undefined; kind: 'movie' | 'tv' | 'game' | 'book' }) {
+export default function FriendsOnTitle({ titleId, kind, myScale = 5 }: { titleId: string | null | undefined; kind: 'movie' | 'tv' | 'game' | 'book'; myScale?: 5 | 10 }) {
   const [list, setList] = useState<FriendOnTitle[] | null>(null);
   const [all, setAll] = useState(false);
   useEffect(() => { if (titleId) friendsOnTitle(titleId).then(setList); }, [titleId]);
@@ -29,6 +30,7 @@ export default function FriendsOnTitle({ titleId, kind }: { titleId: string | nu
               {(f.status === 'playing' || f.status === 'dropped') && f.label && <ProgressLine pct={f.pct ?? null} label={f.label} stopped={f.status === 'dropped'} />}
             </span>
             {(f.status === 'done' || f.status === 'dropped') && tier && <span className="tier-under" style={{ background: tier.color }}>{tier.label}</span>}
+            {(f.status === 'done' || f.status === 'dropped') && f.score != null && <TheirScore value={Number(f.score)} theirs={(f as { scale?: number }).scale} mine={myScale} size={26} fontSize={10} />}
             {f.status === 'dropped' && <span className="tier-under" style={{ background: '#A98BE0', color: '#fff' }}>Dropped</span>}
           </div>
         ); })}

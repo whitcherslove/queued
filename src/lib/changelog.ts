@@ -1,9 +1,29 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.28';
+export const APP_VERSION = '4.30';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.30',
+    title: 'Friends’ scores, as they rated',
+    items: [
+      { icon: '🔟', title: 'Their scale, their score', text: 'Friends’ scores show the way they gave them — “7.5 /10” or “3.5 /5” when their scale isn’t yours. The ring’s colour reads the same either way.' },
+      { icon: '📚', title: 'Lots of viewings', text: 'Watched or played something more than twice? My take shows the last finished and the current one; the rest fold under “+N earlier”, and in Viewings under “N earlier”.' }
+    ]
+  },
+  {
+    version: '4.29',
+    title: 'Every viewing on its own',
+    items: [
+      { icon: '🔁', title: 'Shows, any number of times', text: 'Watched a show three times? Three tabs in My take, and Viewings groups its entries by viewing.' },
+      { icon: '🗂️', title: 'Viewing tabs', text: 'Rewatching, replaying or rereading? My take gets a tab per viewing — each with its own rating and dates (games: platform and co-op; shows: season ratings). A rewatch’s rating doesn’t overwrite the first one.' },
+      { icon: '🧹', title: 'Tidier cards', text: 'Viewings is a card like My take, with Rewatch and Watched before inside. Big round Backlog and Drop buttons.' },
+      { icon: '🔢', title: 'Sort your Backlog', text: 'My order, recently added, release date, Metascore, shortest, A–Z — remembered per section. New titles always land on top.' },
+      { icon: '🎬', title: 'Movies', text: 'Metascore straight from Metacritic, the digital release date in Details, and “… now: X · Use it” in Edit details when your own score differs.' },
+      { icon: '📺', title: 'Fairer feed and taste match', text: 'A season you didn’t rate posts without a rating. Taste match compares shows by their overall rating.' }
+    ]
+  },
   {
     version: '4.28',
     title: 'Shows that are still airing',

@@ -7,7 +7,7 @@ import { latestLog, localDay, longDate, merged, metacriticSearch, releaseText, w
 import { shortCountries } from '../lib/logic';
 import {
   askAi, deleteLog, insertLog, loadChat, loadEpisodes, loadItem, loadItemLogs, loadMarks, loadSeasonRatings,
-  refreshEpisodes, removeFromLibrary, saveSeasonRating, setMarks, updateItem, updateLog, addMarksAt
+  refreshEpisodes, removeFromLibrary, saveSeasonRating, setMarks, updateItem, updateLog, addMarksAt, FIRST_RUN, sameRun
 } from '../lib/remote';
 import { STATE_LABEL, coveredSeasons, mergeSpecials, specialsOf, shownState, epLabel, epRuntime, isEnded, logScope, logSeasons, planOf, progress, scopeLabel, seasonAir, seasonsName, seasonsOf, showState, showYears, todayIso } from '../lib/tv';
 import { applyEpisodeMarks, bringBack, dropShow, moveToBacklog, startWatching } from '../lib/tvActions';
@@ -18,6 +18,7 @@ import Overview from '../components/Overview';
 import { Ico, ListRow, RatingTiles, ScoreStepper } from '../components/Rate';
 import ScopeSheet from '../components/ScopeSheet';
 import { ChevBtn, IconBack, MoreBtn } from '../components/Icons';
+import { FIRST_KEY, inRun, sameKey, showRuns } from '../lib/runs';
 import FriendsOnTitle from '../components/FriendsOnTitle';
 import { useBackLayer } from '../lib/back';
 import { usePress } from '../lib/press';
@@ -61,6 +62,12 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const [chat, setChat] = useState<ChatMsg[]>(cached0?.ch ?? []);
   const [ready, setReady] = useState(!!cached0);
   const [takeOpen, setTakeOpen] = useState(!!openTake);
+  const [runTab, setRunTab] = useState<string>('now');
+  const [earlierOpen, setEarlierOpen] = useState(false);   // "+N earlier" viewings in My take
+  const [vwAll, setVwAll] = useState(false);               // "N earlier viewings" in Viewings
+  // Viewings: a card like My take, open by default; folding is remembered
+  const [viewOpen, setViewOpen] = useState(() => { try { return localStorage.getItem('queued.viewings') !== 'closed'; } catch { return true; } });
+  const toggleViewings = () => { const v = !viewOpen; setViewOpen(v); try { localStorage.setItem('queued.viewings', v ? 'open' : 'closed'); } catch { /* ignore */ } };   // viewing tabs: this rewatch / the first watch
   const takePress = usePress(), aiPress = usePress(), seasonsPress = usePress(), statusPress = usePress();
   const [confirmDrop, setConfirmDrop] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
@@ -142,13 +149,28 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const status = item.status, isBack = status === 'backlog', isPlaying = status === 'playing', isDone = status === 'done' || status === 'dropped';
   const last = latestLog(logs);
   const since = item.run_started_at ?? '';
+  const rewatchNow = !!item.rewatch && (item.status === 'backlog' || item.status === 'playing');
+  // every viewing of the show: tabs in My take, groups in Viewings
+  const runs = showRuns(logs, { rewatching: rewatchNow, since: since || null, playing: item.status === 'playing' });
+  const hasTabs = runs.length >= 2;
+  const stateRunIdx = rewatchNow ? runs.findIndex((r) => r.current) : runs.length - 1;   // the viewing the state card is about
+  const selIdx = runTab === 'now' ? stateRunIdx : runs.findIndex((r) => r.key === runTab);
+  const pastRun = hasTabs && selIdx >= 0 && selIdx !== stateRunIdx ? runs[selIdx] : null;
+  const firstLog = pastRun ? pastRun.logs[pastRun.logs.length - 1] ?? null : null;   // the entry that closed that viewing
+  const onFirst = !!pastRun;   // an earlier viewing is shown
+  const curKey = rewatchNow && since ? since : FIRST_RUN;
+  const tabKey = pastRun ? pastRun.key : curKey;
+  const ratingsTab = ratings.filter((r) => sameRun(r.run_key, tabKey));
+  const firstCovers = (n: number) => !!pastRun && pastRun.logs.some((l) => !l.dropped && (() => { const ls = logSeasons(l); return !ls || ls.includes(n); })());
   const runLog = logs.find((l) => since && l.watched_at >= since) ?? null;
   const currentLog = isDone ? (runLog ?? last) : null;
   const planned = (isBack || isPlaying) && logs.length > 0;
   // My take = your overall rating of the show. It's not tied to season ratings or to journal entries.
-  const tr = tierOf(item.tier);
-  const origTr = tr;
-  const score = item.score;
+  // During a rewatch, My take is the rewatch's own rating (kept apart until it's finished); the cover keeps the last finished one.
+  const runOv = ((item.overrides as Record<string, unknown> | null) ?? {}) as { run_tier?: string | null; run_score?: number | null };
+  const tr = tierOf(rewatchNow ? runOv.run_tier ?? null : item.tier);
+  const origTr = tierOf(item.tier);
+  const score = rewatchNow ? runOv.run_score ?? null : item.score;
   const tileScore = item.score;
   const seasons = seasonsOf(t);
   const plan = planOf(item);
@@ -158,6 +180,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const inPlanSeason = (n: number) => !plan || plan.includes(n);
   const markOf = (s: number, e: number) => marks.find((m) => m.season === s && m.episode === e);
   const runSeen = (s: number, e: number) => { const m = markOf(s, e); return !!m && (!rewatching || !inPlanSeason(s) || m.watched_at >= since); };
+  /** watched in the viewing shown: the earlier one counts its marks from before this rewatch, or the whole season if its entry covers it */
+  const seenIn = (s: number, e: number) => (pastRun ? firstCovers(s) || marks.some((m) => m.season === s && m.episode === e && inRun(m.watched_at, runs, selIdx)) : runSeen(s, e));
   const seenBefore = (s: number, e: number) => { const m = markOf(s, e); return !!m && !runSeen(s, e); };
   const today = todayIso();
 
@@ -197,18 +221,20 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const singleOf = (l: { scope?: string; season_from?: number | null; season_to?: number | null; seasons?: number[] | null }) => { const ls = logSeasons(l); return ls && ls.length === 1 ? ls[0] : null; };
   const setLogRating = async (l: ItemLog, patch: { tier?: string | null; score?: number | null }) => {
     await updateLog(l.id, patch);
-    const n = singleOf(l); if (n != null) await saveSeasonRating(item.id, n, patch);
+    const n = singleOf(l); if (n != null) await saveSeasonRating(item.id, n, patch, since && l.watched_at >= since && rewatchNow ? since : FIRST_RUN);
   };
   const setSeasonRating = async (n: number, patch: { tier?: string | null; score?: number | null }) => {
-    await saveSeasonRating(item.id, n, patch);
+    await saveSeasonRating(item.id, n, patch, tabKey);
+    if (tabKey !== curKey || onFirst) return;   // an earlier viewing's season: no journal entry of this viewing to update
     const l = logs.filter((x) => singleOf(x) === n).sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0];
     if (l) await updateLog(l.id, patch);
   };
   const freshEntry = (() => { const l = runLog ?? last; if (!l || singleOf(l) != null) return null; return runLog || Date.now() - new Date(l.watched_at).getTime() < 30 * 864e5 ? l : null; })();
   const syncFresh = (patch: { tier?: string | null; score?: number | null }) => { const l = freshEntry; if (!l) return; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, ...patch } : x))); updateLog(l.id, patch).catch(() => undefined); };
   const toggleLogRewatch = (l: ItemLog) => { const v = !l.rewatch; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, rewatch: v } : x))); updateLog(l.id, { rewatch: v }).then(onChanged).catch(() => setError('Couldn’t save. Try again.')); };
-  const pickTier = (id: string) => { if (!id) return; const v = item.tier === id ? null : id; syncFresh({ tier: v }); optimistic(() => setItem({ ...item, tier: v }), () => setItem({ ...item, tier: item.tier }), () => updateItem(item.id, { tier: v })); };
-  const setScore = (v: number | null) => { setPreview(undefined); syncFresh({ score: v }); const was = item.score; optimistic(() => setItem({ ...item, score: v }), () => setItem({ ...item, score: was }), () => updateItem(item.id, { score: v })); };
+  const saveRun = (patch: { run_tier?: string | null; run_score?: number | null }) => { const ov = { ...((item.overrides as Record<string, unknown>) ?? {}), ...patch }; setItem({ ...item, overrides: ov } as never); updateItem(item.id, { overrides: ov } as never).then(onChanged).catch(() => setError('Couldn’t save. Try again.')); };
+  const pickTier = (id: string) => { if (!id) return; if (rewatchNow) { saveRun({ run_tier: runOv.run_tier === id ? null : id }); return; } const v = item.tier === id ? null : id; syncFresh({ tier: v }); optimistic(() => setItem({ ...item, tier: v }), () => setItem({ ...item, tier: item.tier }), () => updateItem(item.id, { tier: v })); };
+  const setScore = (v: number | null) => { setPreview(undefined); if (rewatchNow) { saveRun({ run_score: v }); return; } syncFresh({ score: v }); const was = item.score; optimistic(() => setItem({ ...item, score: v }), () => setItem({ ...item, score: was }), () => updateItem(item.id, { score: v })); };
   const rewOn = currentLog ? currentLog.rewatch : !!item.rewatch;
   const optimistic = (apply: () => void, revert: () => void, save: () => Promise<void>) => {
     apply();
@@ -352,7 +378,47 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
             : st.state === 'newSeason' ? [stAir ? 'Premiered on ' + longDate(stAir) : '', upLine].filter(Boolean).join(' · ')
             : st.state === 'lastChance' ? ['The show has ended', upLine].filter(Boolean).join(' · ')
             : statusSub;
+          const firstTr = tierOf(firstLog?.tier ?? null);
+          const latestDone = !!pastRun && runs.filter((r) => !r.current).slice(-1)[0]?.key === pastRun.key;   // the last finished viewing: its rating is the show's
+          const tabs = hasTabs && (
+            <div className="run-tabs" role="tablist" aria-label="Viewings">
+              {(() => {
+                const vis = runs.length <= 2 ? runs.map((_, i) => i) : [runs.length - 2, runs.length - 1];
+                if (selIdx >= 0 && !vis.includes(selIdx)) vis.unshift(selIdx);
+                const earlier = runs.map((_, i) => i).filter((i) => !vis.includes(i));
+                const tierOfRun = (r: (typeof runs)[number]) => tierOf(r.current ? runOv.run_tier ?? null : r.logs.filter((x) => !x.dropped).slice(-1)[0]?.tier ?? null);
+                return <>
+                  {earlier.length > 0 && <button className="more-chip" aria-expanded={earlierOpen} onClick={() => setEarlierOpen(!earlierOpen)}>{earlierOpen ? 'Hide earlier' : '+' + earlier.length + ' earlier'}</button>}
+                  {vis.map((i) => { const r = runs[i], on = i === selIdx; return (
+                    <button key={r.key} role="tab" aria-selected={on} className={on ? 'on' : ''} onClick={() => setRunTab(i === stateRunIdx ? 'now' : r.key)}>{r.label}</button>); })}
+                  {earlierOpen && earlier.length > 0 && <div className="earlier-list">{earlier.map((i) => { const r = runs[i], et = tierOfRun(r); return (
+                    <button key={r.key} onClick={() => { setRunTab(i === stateRunIdx ? 'now' : r.key); setEarlierOpen(false); }}><span className="grow">{r.label}</span>
+                      {et && <span className="pill" style={{ background: et.color, color: '#17161A' }}>{et.label}</span>}</button>); })}</div>}
+                </>;
+              })()}
+            </div>
+          );
+          if (onFirst && firstLog) return (
+            <>
+              {tabs}
+              <section className="card state-card past-run" data-state="finished">
+                <span className="state-head-text">
+                  <span className="state-pill" data-state="finished">Watched</span>
+                  <span className="state-title">Finished on {longDate(firstLog.watched_at)}</span>
+                  <span className="small muted">{pastRun!.logs.filter((l) => !l.dropped).map((l) => scopeShort(l)).join(" · ")}</span>
+                </span>
+                <div className="take-line static"><span className="take-label">My take</span>
+                  {firstTr ? <span className="pill" style={{ background: firstTr.color, color: '#17161A' }}>{firstTr.label}</span> : <span className="muted small">No rating</span>}
+                  {firstLog.score != null && <ScoreRing value={firstLog.score} scale={scale} size={30} fontSize={11} />}</div>
+                <RatingTiles label="1st watch rating" value={firstLog.tier ?? null} onPick={(v) => guard(async () => { const nv = firstLog.tier === v ? null : v; setLogs((ls) => ls.map((x) => (x.id === firstLog.id ? { ...x, tier: nv } : x))); await setLogRating(firstLog, { tier: nv }); if (latestDone) await updateItem(item.id, { tier: nv }); })()} />
+                <div className="score-row"><span className="small strong">Score</span>
+                  <ScoreStepper size="sm" label="1st watch score" value={firstLog.score ?? null} scale={scale} onChange={(sc) => guard(async () => { setLogs((ls) => ls.map((x) => (x.id === firstLog.id ? { ...x, score: sc } : x))); await setLogRating(firstLog, { score: sc }); if (latestDone) await updateItem(item.id, { score: sc }); })()} /></div>
+              </section>
+            </>
+          );
           return (
+            <>
+            {tabs}
             <section id="my-take" className={'card state-card' + (statusPress.pressed ? ' pressed' : '')} data-state={shownState(st.state, !!item.up_next)}>
               {/* tap the top part to show / hide the extra options at the bottom */}
               <button className="state-head" aria-expanded={takeOpen} {...statusPress.bind} onClick={() => { setTakeOpen(!takeOpen); setConfirmDrop(false); }}>
@@ -375,11 +441,10 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                   <button className="btn" onClick={() => setConfirmAll(false)}>Cancel</button>
                   <button className="btn primary" onClick={() => { setConfirmAll(false); applyMarks(unwatchedAired, true); }}>{Ico.check}Mark all</button>
                 </div>
-              ) : (canStart || canPin || (takeOpen && isPlaying && unwatchedAired.length > 0)) && (
+              ) : (canStart || canPin) && (
                 <div className="state-actions">
                   {canStart && <button className="btn primary" onClick={() => act(() => startWatching(item, stSeasons))}>{Ico.play}Start watching</button>}
                   {canPin && <button className={'btn' + (item.up_next ? ' pin-on' : '')} aria-pressed={item.up_next} onClick={toggleNext}>{Ico.pin}{item.up_next ? 'Up next ✓' : 'Up next'}</button>}
-                  {takeOpen && isPlaying && unwatchedAired.length > 0 && <button className={'btn' + (canStart ? '' : ' primary')} onClick={() => setConfirmAll(true)}>{Ico.check}Finished</button>}
                 </div>
               )}
 
@@ -418,15 +483,17 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                 <div className="quiet-row"><span className="small grow">Drop {t.title}? It disappears from your lists; entries stay in Watched.</span>
                   <button className="link" onClick={() => setConfirmDrop(false)}>Cancel</button><button className="link danger" onClick={() => { setConfirmDrop(false); act(() => dropShow(item)); }}>Drop</button></div>
               ) : (
-<div className="quiet-row">
-                  {st.state !== 'dropped' && <button className="link" onClick={() => { setPastMode('past'); setPastStep('seasons'); }}>⟲ Before</button>}
-                  {isBack && pill.k === 'outNow' && <button className="link" onClick={() => act(() => updateItem(item.id, { overrides: { ...(item.overrides ?? {}), shelved: true } } as never))}>↩ Backlog</button>}
-                  {!isBack && st.state !== 'dropped' && st.state !== 'finished' && st.state !== 'upToDate' && <button className="link" onClick={() => act(() => moveToBacklog(item, stSeasons, topPos))}>↩ Backlog</button>}
-                  {st.state === 'dropped' && <button className="link" onClick={() => act(() => bringBack(item, logs.length > 0, topPos))}>↺ Bring back</button>}
-                  {canDrop && <button className="link danger end" onClick={() => setConfirmDrop(true)}>✕ Drop</button>}
+<div className="take-actions">
+                  {/* what you do with this viewing: Finished · Backlog · Drop ("Watched before" lives in Viewings) */}
+                  {isPlaying && unwatchedAired.length > 0 && <button className="btn round primary wide" onClick={() => { setConfirmAll(true); document.getElementById('my-take')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{Ico.check}Finished</button>}
+                  {isBack && pill.k === 'outNow' && <button className="btn round" onClick={() => act(() => updateItem(item.id, { overrides: { ...(item.overrides ?? {}), shelved: true } } as never))}>Backlog</button>}
+                  {!isBack && st.state !== 'dropped' && st.state !== 'finished' && st.state !== 'upToDate' && <button className="btn round" onClick={() => act(() => moveToBacklog(item, stSeasons, topPos))}>Backlog</button>}
+                  {st.state === 'dropped' && <button className="btn round" onClick={() => act(() => bringBack(item, logs.length > 0, topPos))}>Bring back</button>}
+                  {canDrop && <button className="btn round drop" onClick={() => setConfirmDrop(true)}>Drop</button>}
                 </div>
               ))}
             </section>
+            </>
           );
         })()}
 
@@ -445,16 +512,17 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
           {seasons.map((s) => {
             const list = epsView.find((x) => x.season === s.n)?.episodes ?? [];
             const aired = list.filter((e) => e.air_date && e.air_date <= today).length;
-            const seen = list.filter((e) => runSeen(e.s ?? s.n, e.n)).length;
+            const seen = list.filter((e) => seenIn(e.s ?? s.n, e.n)).length;
             const upcoming = list.length - aired;
-            const rating = ratings.find((r) => r.season === s.n);
+            const rating = ratingsTab.find((r) => r.season === s.n);
             const rt = tierOf(rating?.tier ?? null);
             const inPlan = !plan || plan.includes(s.n);
             const open = !!openS[s.n];
             const allSeen = aired > 0 && seen === aired;
-            const lastAt = marks.filter((m) => m.season === s.n && runSeen(m.season, m.episode)).map((m) => m.watched_at).sort().pop() ?? null;
+            const lastAt = pastRun ? (firstCovers(s.n) ? firstLog?.watched_at ?? null : marks.filter((m) => m.season === s.n && inRun(m.watched_at, runs, selIdx)).map((m) => m.watched_at).sort().pop() ?? null)
+              : marks.filter((m) => m.season === s.n && runSeen(m.season, m.episode)).map((m) => m.watched_at).sort().pop() ?? null;
             return (
-              <div key={s.n} id={'season-' + s.n} className={'season-card' + (inPlan ? '' : ' out')}>
+              <div key={s.n} id={'season-' + s.n} className={'season-card' + (inPlan || onFirst ? '' : ' out') + (onFirst ? ' readonly' : '')}>
                 <button className="season-head" aria-expanded={open} onClick={() => setOpenS({ ...openS, [s.n]: !open })}>
                   <span className="stack-sm grow">
                     <span className="row nowrap"><strong>Season {s.n}</strong>{rt && <span className="pill" style={{ background: rt.color, color: '#17161A' }}>{rt.label}</span>}</span>
@@ -472,7 +540,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                     {rateFocus === s.n && <span className="just-finished">Season {s.n} finished · rate it</span>}
                     <div id={'season-rate-' + s.n} className={rateFocus === s.n ? 'rate-focus' : undefined}><RatingTiles label={'Season ' + s.n + ' rating'} value={rating?.tier ?? null} onPick={(v) => guard(async () => { await setSeasonRating(s.n, { tier: v }); })()} /></div>
                     <div className="score-row">
-                      <ScoreStepper size="sm" label="Season score" value={rating?.score ?? null} scale={scale} onChange={(sc) => { setRatings((r) => { const o = r.filter((x) => x.season !== s.n); return o.concat([{ library_id: item.id, season: s.n, tier: rating?.tier ?? null, score: sc, rated_at: today }]); }); setSeasonRating(s.n, { score: sc }); }} /></div>
+                      <ScoreStepper size="sm" label="Season score" value={rating?.score ?? null} scale={scale} onChange={(sc) => { setRatings((r) => { const o = r.filter((x) => !(x.season === s.n && sameRun(x.run_key, tabKey))); return o.concat([{ library_id: item.id, season: s.n, tier: rating?.tier ?? null, score: sc, rated_at: today, run_key: tabKey }]); }); setSeasonRating(s.n, { score: sc }); }} /></div>
                     <div className="ep-list">
                       {list.length === 0 && <span className="muted small">{ready ? 'No episodes announced yet.' : 'Loading episodes…'}</span>}
                       {list.map((e) => {
@@ -543,12 +611,9 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
           {cast.length > 0 && <div className="stack-sm top-line"><span className="muted small">Starring</span><strong>{cast.join(', ')}</strong></div>}
         </section>
 
-        <section className="card stack-sm">
-          <div className="sec-head wrap"><span className="h2">Viewings <span className="muted small normal">{logs.length}</span></span>
-          <div className="act-chips">
-            {!(t.release_date && t.release_date > today) && <button className="act-chip" onClick={() => { setPastMode('past'); setPastStep('seasons'); }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>Watched before</button>}
-            {isDone && <button className="act-chip" onClick={() => setScopeFor('rewatch')}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3" /></svg>Rewatch</button>}
-          </div></div>
+        <section className="card stack-sm viewings-card">
+          <button className="viewings-head" aria-expanded={viewOpen} onClick={() => toggleViewings()}><span className="h2">Viewings <span className="count-badge">{logs.length}</span></span><span className="grow" /><ChevBtn open={viewOpen} size={30} /></button>
+          {viewOpen && <>
           {/* Top row = where the show is right now (same words as the Watching sections). It's not a journal entry. */}
           {st.state !== 'finished' && (() => {
             const what: Record<string, string> = {
@@ -569,7 +634,17 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
               </div>
             );
           })()}
-          {logs.map((l, i) => {
+          {[...logs].sort((a, b) => (hasTabs ? new Date(b.run_key ?? FIRST_KEY).getTime() - new Date(a.run_key ?? FIRST_KEY).getTime() : 0) || b.watched_at.localeCompare(a.watched_at)).map((l, i, arr) => {
+            // grouped by viewing when there's more than one: a header before the first entry of each
+            const gi = hasTabs ? runs.findIndex((r) => sameKey(r.key, l.run_key)) : -1;
+            if (hasTabs && runs.length > 2 && !vwAll && gi >= 0 && gi < runs.length - 2) {
+              const firstHidden = !arr.slice(0, i).some((y) => { const yi = runs.findIndex((r) => sameKey(r.key, y.run_key)); return yi >= 0 && yi < runs.length - 2; });
+              return firstHidden ? <button key="earlier" className="earlier-row" onClick={() => setVwAll(true)}>{runs.length - 2} earlier viewings ›</button> : null;
+            }
+            const head = hasTabs && (i === 0 || !sameKey(arr[i - 1].run_key, l.run_key)) && gi >= 0 ? runs[gi] : null;
+            const headTier = head ? tierOf(head.current ? runOv.run_tier ?? null : head.logs.filter((x) => !x.dropped).slice(-1)[0]?.tier ?? null) : null;
+            const headEl = head && <div className="view-group" key={'h' + head.key}><span className={'view-group-name' + (head.current ? ' now' : '')}>{head.label}</span><span className="view-group-line" />
+              {headTier ? <span className="pill" style={{ background: headTier.color, color: '#17161A' }}>{headTier.label}</span> : <span className="muted tiny">not rated yet</span>}</div>;
             // one season → shows that season's rating; several seasons → the entry's own Overall rating
             const sn1 = singleOf(l), sr = sn1 != null ? ratings.find((r) => r.season === sn1) : undefined;
             const showTier = sn1 != null && sr ? sr.tier : l.tier, showScore = sn1 != null && sr ? sr.score : l.score;
@@ -579,7 +654,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                 <button className="btn sm danger-fill" onClick={guard(async () => { await deleteLog(l.id); if (logs.length === 1 && isDone) await updateItem(item.id, { status: p.anySeen ? 'playing' : 'backlog' }); setDelView(null); })}>Delete</button></div>
             );
             return (
-              <div key={l.id} className="view-wrap">
+              <div key={l.id} className={'view-wrap' + (hasTabs ? ' grouped' : '')}>
+                {headEl}
                 <div className="view-row">
                   <button className="view-date grow" aria-expanded={editLog === l.id} onClick={() => setEditLog(editLog === l.id ? null : l.id)}>
                     <span className="small strong">{scopeShort(l)} · {longDate(l.watched_at)} {i === 0 && !planned && <span className="accent-text normal">Latest</span>}</span>
@@ -604,10 +680,16 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
               </div>
             );
           })}
+
+          <div className="take-actions viewings-actions">
+            {!(t.release_date && t.release_date > today) && <button className="btn round" onClick={() => { setPastMode('past'); setPastStep('seasons'); }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>Watched before</button>}
+            {isDone && <button className="btn round" onClick={() => setScopeFor('rewatch')}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12V9a3 3 0 0 1 3-3h13l-3-3M20 12v3a3 3 0 0 1-3 3H4l3 3" /></svg>Rewatch</button>}
+          </div>
+          </>}
         </section>
 
 
-        <FriendsOnTitle titleId={item.title_id} kind={'tv'} />
+        <FriendsOnTitle titleId={item.title_id} kind={'tv'} myScale={settings.scale ?? 5} />
         <section className={'card ai' + (aiPress.pressed ? ' pressed' : '')}>
           <button className="ai-head" {...aiPress.bind} onClick={() => setAiOpen(!aiOpen)} aria-expanded={aiOpen}>
             <span className="accent-text" aria-hidden="true">✦</span><span className="h2">Ask AI</span>
@@ -647,7 +729,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
           await insertLog(item.id, { ...logScope(pastSeasons), watched_at: at, tier, score: sc, rewatch: false } as Partial<ItemLog>);
           const toMark = eps.filter((e) => list.includes(e.season)).flatMap((e) => e.episodes.filter((x) => x.air_date && x.air_date <= today).map((x) => ({ season: e.season, episode: x.n })));
           await addMarksAt(item.id, toMark, at);
-          for (const n of list) if (tier && !ratings.some((r) => r.season === n)) await saveSeasonRating(item.id, n, { tier, score: sc });
+          for (const n of list) if (tier && !ratings.some((r) => r.season === n && sameRun(r.run_key, FIRST_RUN))) await saveSeasonRating(item.id, n, { tier, score: sc }, FIRST_RUN);
           // it's in Watched now; then ask what's next unless the show is simply done
           if (item.status !== 'dropped') await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, plan_seasons: null, plan_from: null, plan_to: null });
           const nowCovered = new Set([...coveredSet, ...list]);

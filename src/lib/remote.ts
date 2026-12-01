@@ -14,7 +14,7 @@ export async function ensureTitle(kind: 'movie' | 'tv', sourceId: string, force 
   return data.title as Title;
 }
 
-const LIB_BASE = 'id, title_id, section, status, up_next, position, tier, score, rewatch, overrides, plan_from, plan_to, plan_seasons, run_started_at, started_on, platform, coop, progress, format, position_at, progress_at, updated_at, private, coop_with, platinum, steam_appid, steam_complete';
+const LIB_BASE = 'id, title_id, section, status, up_next, position, tier, score, rewatch, overrides, plan_from, plan_to, plan_seasons, run_started_at, started_on, platform, coop, progress, format, position_at, progress_at, updated_at, private, coop_with, platinum, steam_appid, steam_complete, created_at';
 const LIB_FIELDS = LIB_BASE + ', title:titles(*)';
 // Lists only need what the rows show. Movies skip the heavy "data" (cast, collection, budget…) — the card loads it when opened.
 // Shows keep "data": seasons and status drive Watching / Caught up.
@@ -95,7 +95,7 @@ export async function loadItem(id: string): Promise<LibItem> {
 }
 
 export async function loadItemLogs(libraryId: string): Promise<ItemLog[]> {
-  const { data, error } = await supabase.from('logs').select('id, watched_at, tier, score, rewatch, dropped, scope, season_from, season_to, seasons, platform, coop, coop_with, format').eq('library_id', libraryId).order('watched_at', { ascending: false });
+  const { data, error } = await supabase.from('logs').select('id, watched_at, tier, score, rewatch, dropped, scope, season_from, season_to, seasons, platform, coop, coop_with, format, run_key').eq('library_id', libraryId).order('watched_at', { ascending: false });
   if (error) throw error;
   return (data ?? []) as ItemLog[];
 }
@@ -106,7 +106,7 @@ export async function updateItem(id: string, patch: Partial<{ status: Status; up
 }
 
 export async function insertLog(libraryId: string, log: Partial<ItemLog>): Promise<ItemLog> {
-  const { data, error } = await supabase.from('logs').insert({ library_id: libraryId, ...log }).select('id, watched_at, tier, score, rewatch, dropped, scope, season_from, season_to, seasons, platform, coop, coop_with, format').single();
+  const { data, error } = await supabase.from('logs').insert({ library_id: libraryId, ...log }).select('id, watched_at, tier, score, rewatch, dropped, scope, season_from, season_to, seasons, platform, coop, coop_with, format, run_key').single();
   if (error) throw error;
   return data as ItemLog;
 }
@@ -203,14 +203,17 @@ export async function setMarks(libraryId: string, eps: { season: number; episode
   }
 }
 
+export const FIRST_RUN = '1970-01-01T00:00:00+00:00';
+export const sameRun = (a: string | null | undefined, b: string | null | undefined) => new Date(a ?? FIRST_RUN).getTime() === new Date(b ?? FIRST_RUN).getTime();
 export async function loadSeasonRatings(libraryId: string): Promise<SeasonRating[]> {
-  const { data, error } = await supabase.from('season_ratings').select('library_id, season, tier, score, rated_at').eq('library_id', libraryId);
+  const { data, error } = await supabase.from('season_ratings').select('library_id, season, tier, score, rated_at, run_key').eq('library_id', libraryId);
   if (error) throw error;
   return (data ?? []) as SeasonRating[];
 }
 
-export async function saveSeasonRating(libraryId: string, season: number, patch: { tier?: string | null; score?: number | null }): Promise<void> {
-  const { error } = await supabase.from('season_ratings').upsert({ library_id: libraryId, season, ...patch, rated_at: (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })() }, { onConflict: 'library_id,season' });
+/** runKey: the viewing it belongs to — a rewatch's start, or the first viewing ('1970-01-01') */
+export async function saveSeasonRating(libraryId: string, season: number, patch: { tier?: string | null; score?: number | null }, runKey: string = FIRST_RUN): Promise<void> {
+  const { error } = await supabase.from('season_ratings').upsert({ library_id: libraryId, season, run_key: runKey, ...patch, rated_at: (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })() }, { onConflict: 'library_id,season,run_key' });
   if (error) throw error;
 }
 

@@ -1,3 +1,4 @@
+import { supabase } from '../lib/supabase';
 import { useEffect, useState } from 'react';
 import { friendSummary, type FriendSummary, type MiniTitle } from '../lib/friends';
 import { TIERS } from '../lib/scores';
@@ -14,6 +15,9 @@ const SEC: Record<string, string> = { movies: 'Movies', tv: 'Shows', console: 'G
 
 /** A friend's page: a summary their app builds for you — what they're on now, what they finished, their year, favourites and how your tastes match. */
 export default function FriendPage({ id, onClose, onTitle }: { id: string; onClose: () => void; onTitle: (t: MiniTitle) => void }) {
+  // the friend's scale: their scores open in it ("7.5 /10")
+  const [theirScale, setTheirScale] = useState<number | undefined>(undefined);
+  useEffect(() => { supabase.rpc('friend_scale', { u: id }).then(({ data }) => setTheirScale((data as number) ?? undefined)); }, [id]);
   useBackLayer(true, onClose);
   const [s, setS] = useState<FriendSummary | null>(null);
   const [err, setErr] = useState('');
@@ -55,7 +59,7 @@ export default function FriendPage({ id, onClose, onTitle }: { id: string; onClo
           {s.now.length > 0 && <section className="panel">
             <div className="panel-head"><span>Now</span></div>
             {s.now.map((t, i) => (
-              <button key={i} className="now-row" onClick={() => onTitle(t)}>
+              <button key={i} className="now-row" onClick={() => onTitle({ ...t, scale: theirScale } as never)}>
                 <Poster t={{ title: t.title, poster_url: t.poster_url }} w={30} h={44} />
                 <span className="grow stack-0"><span className="row-title ellipsis">{t.title}</span>
                   <span className="muted small now-kind">{t.section === 'books' ? <FormatIcon f={t.format} size={11} /> : t.platform ? <PlatformIcon k={t.platform} size={10} /> : null}{t.section === 'tv' ? 'Watching' : t.section === 'books' ? 'Reading' : t.section === 'movies' ? 'Watching' : 'Playing'}</span>
@@ -68,7 +72,7 @@ export default function FriendPage({ id, onClose, onTitle }: { id: string; onClo
           {s.recent.length > 0 && <section className="panel">
             <div className="panel-head"><span>Recently finished</span></div>
             <div className="home-strip">{s.recent.map((t, i) => { const tr = tierOf(t.tier); const img = (t as MiniTitle & { backdrop_url?: string | null }).backdrop_url ?? t.poster_url; return (
-              <button key={i} className="fin-card" onClick={() => onTitle(t)} aria-label={t.title}>
+              <button key={i} className="fin-card" onClick={() => onTitle({ ...t, scale: theirScale } as never)} aria-label={t.title}>
                 <span className="fin-img">{img && <img className={(t as MiniTitle & { backdrop_url?: string | null }).backdrop_url ? '' : 'blur'} src={img} alt="" />}<span className="fin-shade" />{t.at && <span className="fin-when">{ago(t.at)}</span>}</span>
                 <span className="fin-cover"><Poster t={{ title: t.title, poster_url: t.poster_url }} w={52} h={76} /></span>
                 <span className="fin-body"><span className="row-title ellipsis">{t.title}</span>
@@ -89,7 +93,7 @@ export default function FriendPage({ id, onClose, onTitle }: { id: string; onClo
           {/* favourites: their latest 10/10s, newest first */}
           {s.favorites.length > 0 && <section className="panel">
             <div className="panel-head"><span>Latest 10 out of 10</span></div>
-            <div className="home-strip">{s.favorites.map((t, i) => <button key={i} className="home-poster" onClick={() => onTitle(t)}><Poster t={{ title: t.title, poster_url: t.poster_url }} w={84} h={124} /><span className="tiny ellipsis">{t.title}</span></button>)}</div>
+            <div className="home-strip">{s.favorites.map((t, i) => <button key={i} className="home-poster" onClick={() => onTitle({ ...t, scale: theirScale } as never)}><Poster t={{ title: t.title, poster_url: t.poster_url }} w={84} h={124} /><span className="tiny ellipsis">{t.title}</span></button>)}</div>
           </section>}
 
           {!s.now.length && !s.recent.length && !s.favorites.length && <div className="empty">Nothing to show yet.</div>}

@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { inRun, showRuns } from '../src/lib/runs';
+const log = (at: string, key: string | null, extra: Record<string, unknown> = {}) => ({ id: at, watched_at: at, tier: null, score: null, rewatch: !!key && !key.startsWith('1970'), run_key: key, ...extra }) as never;
+
+describe('show viewings', () => {
+  it('New Girl: first watch 2023 + a rewatch going on now → two tabs', () => {
+    const runs = showRuns([log('2023-09-08T12:00:00Z', '1970-01-01T00:00:00Z', { tier: 'ten', scope: 'show' })], { rewatching: true, since: '2026-11-07T10:00:00Z', playing: true });
+    expect(runs.map((r) => r.label)).toEqual(['1st watch · 2023', 'Rewatch · Now']);
+    expect(runs[1].current).toBe(true); expect(runs[1].logs).toEqual([]);
+    expect(inRun('2023-09-05T10:00:00Z', runs, 0)).toBe(true);    // first watch marks
+    expect(inRun('2026-11-11T10:00:00Z', runs, 0)).toBe(false);
+    expect(inRun('2026-11-11T10:00:00Z', runs, 1)).toBe(true);    // rewatch marks
+  });
+  it('a show watched four times → four tabs, entries grouped by viewing', () => {
+    const runs = showRuns([
+      log('2015-05-01T00:00:00Z', '1970-01-01T00:00:00Z'), log('2016-01-01T00:00:00Z', '1970-01-01T00:00:00Z'),
+      log('2020-03-01T00:00:00Z', '2020-03-01T00:00:00Z'), log('2020-09-01T00:00:00Z', '2020-03-01T00:00:00Z'),
+      log('2023-06-01T00:00:00Z', '2023-06-01T00:00:00Z'), log('2026-11-10T00:00:00Z', '2026-11-01T00:00:00Z')
+    ], { rewatching: true, since: '2026-11-01T00:00:00Z', playing: true });
+    expect(runs.map((r) => r.label)).toEqual(['1st watch · 2016', 'Rewatch · 2020', 'Rewatch 2 · 2023', 'Rewatch 3 · Now']);
+    expect(runs.map((r) => r.logs.length)).toEqual([2, 2, 1, 1]);
+  });
+  it('one viewing → one run (no tabs)', () => {
+    expect(showRuns([log('2023-09-08T12:00:00Z', null)], { rewatching: false, since: null, playing: false })).toHaveLength(1);
+  });
+});

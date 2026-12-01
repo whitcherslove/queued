@@ -87,8 +87,11 @@ export function nextPosition(items: LibItem[]): number {
 
 /** Title with the user's own edits applied on top of the cached data. */
 export function merged(t: Title, o: Overrides | null | undefined): Title {
-  const { status, addon, ...rest } = (o ?? {}) as Overrides & { addon?: 'game' | 'dlc' | 'expansion' };
+  const { status, addon, metascore_fb, imdb_fb, ...rest } = (o ?? {}) as Overrides & { addon?: 'game' | 'dlc' | 'expansion'; metascore_fb?: number; imdb_fb?: number };
   const out = { ...t, ...rest } as Title;
+  // scores from the AppSheet import are stand-ins: shown only while the source has none
+  if (out.metascore == null && metascore_fb != null) out.metascore = metascore_fb;
+  if (out.imdb_rating == null && imdb_fb != null) out.imdb_rating = imdb_fb;
   // your own "has ended / still running" wins over TMDB (some shows are never updated there)
   if (status) out.data = { ...(t.data ?? {}), status };
   // your own "game / DLC / expansion" wins over IGDB

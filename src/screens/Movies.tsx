@@ -271,7 +271,22 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   const outNow = useMemo(() => rest.filter((it) => !shelved(it) && movieState(it, it.title, null, today) === 'outNow').sort((x, y) => (y.title.release_date ?? '').localeCompare(x.title.release_date ?? '')), [rest, today]);
   const soon = useMemo(() => rest.filter((it) => movieState(it, it.title, null, today) === 'comingSoon' || (isTv && !it.title.release_date && it.status === 'backlog' && isUpcoming(it.title)))
     .sort((x, y) => (x.title.release_date ?? '9999').localeCompare(y.title.release_date ?? '9999')), [rest, today, isTv]);
-  const deep = useMemo(() => rest.filter((it) => !outNow.includes(it) && !soon.includes(it)), [rest, outNow, soon]);
+  // Backlog sort (remembered per section): your own order, or by date added / release / Metascore / length / name
+  const [sortMode, setSortModeS] = useState<string>(() => { try { return localStorage.getItem('queued.sort.' + section) ?? 'mine'; } catch { return 'mine'; } });
+  const setSortMode = (v: string) => { setSortModeS(v); try { localStorage.setItem('queued.sort.' + section, v); } catch { /* ignore */ } };
+  const lengthOf = (it: LibItem) => { const d = (it.title.data ?? {}) as { ttb?: { main?: number | null }; pages?: number | null }; return isGame ? d.ttb?.main ?? 1e9 : isBook ? d.pages ?? 1e9 : it.title.runtime ?? 1e9; };
+  const deep = useMemo(() => {
+    const list = rest.filter((it) => !outNow.includes(it) && !soon.includes(it));
+    const by: Record<string, (a: LibItem, b: LibItem) => number> = {
+      added: (a, b) => String((b as { created_at?: string }).created_at ?? '').localeCompare(String((a as { created_at?: string }).created_at ?? '')),
+      newest: (a, b) => (b.title.release_date ?? '').localeCompare(a.title.release_date ?? ''),
+      oldest: (a, b) => (a.title.release_date ?? '9999').localeCompare(b.title.release_date ?? '9999'),
+      metascore: (a, b) => (b.title.metascore ?? -1) - (a.title.metascore ?? -1),
+      shortest: (a, b) => lengthOf(a) - lengthOf(b),
+      az: (a, b) => a.title.title.localeCompare(b.title.title)
+    };
+    return by[sortMode] ? [...list].sort(by[sortMode]) : list;
+  }, [rest, outNow, soon, sortMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const nowCount = isTv ? nowTv.progress.length + nowTv.caught.length : isPlay ? gamePlaying.length : 0;
   const playingCount = nowCount + next.length;   // Now & Next = what you're in + your Up next
   // Backlog count: everything that sits in the Backlog tab
@@ -624,7 +639,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16l-6 8v5l-4 2v-7L4 5z" /></svg>
             {nF > 0 && <span className="filter-dot">{nF}</span>}
           </button>
-          <button className={'icon-btn boxed' + (edit ? ' active' : '')} aria-label="Reorder" aria-pressed={edit} onClick={() => setEdit(!edit)}>
+          <button className={'icon-btn boxed' + (edit ? ' active' : '')} aria-label="Reorder" aria-pressed={edit} onClick={() => { if (!edit && sortMode !== 'mine') setSortMode('mine'); setEdit(!edit); }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4v16M8 4L4 8M8 4l4 4M16 20V4M16 20l-4-4M16 20l4-4" /></svg>
           </button>
         </div>
@@ -791,6 +806,12 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
                 );
               };
               return <>
+                {!edit && rest.length > 1 && <label className="sort-row"><span className="muted small">Sort</span>
+                  <select value={sortMode} onChange={(e) => setSortMode(e.target.value)} aria-label="Sort the Backlog">
+                    <option value="mine">My order</option><option value="added">Recently added</option><option value="newest">Release date · newest</option>
+                    <option value="oldest">Release date · oldest</option><option value="metascore">Metascore</option>
+                    <option value="shortest">{isGame ? 'Shortest to beat' : isBook ? 'Fewest pages' : isTv ? 'Shortest episodes' : 'Shortest'}</option><option value="az">A–Z</option>
+                  </select></label>}
                 {isTv && watchingRows.newSeason.length > 0 && wSection('newSeason', 'New season out', 'A season you haven’t started is out', watchingRows.newSeason)}
                 {isTv && watchingRows.lastChance.length > 0 && wSection('lastChance', 'Last chance', 'Ended shows with seasons you haven’t watched', watchingRows.lastChance)}
                 {block('out', 'Out now', 'Released this year', outNow, 'o')}

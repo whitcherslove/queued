@@ -8,6 +8,7 @@ import { addToBacklog, loadItemLogs } from '../lib/remote';
 import { TIERS } from '../lib/scores';
 import { Poster } from '../components/Rows';
 import ScoreRing from '../components/ScoreRing';
+import TheirScore from '../components/TheirScore';
 import PlatformIcon from '../components/PlatformIcon';
 import FriendPage from './FriendPage';
 import ShowCard from './ShowCard';
@@ -43,12 +44,12 @@ export default function Friends({ profile, onProfile, onBack, onMenu, onOpenFrie
   useBackLayer(!!card, () => setCard(null));
   const [picker, setPicker] = useState<string | null>(null);   // the event whose reaction picker is open
   // a title someone else has: if it's in my lists — open my card; if not — the sheet with "Add to Backlog"
-  const openTitle = (t: MiniTitle & { section?: string; platform?: string | null; who?: string; label?: string | null }) => {
+  const openTitle = (t: MiniTitle & { section?: string; platform?: string | null; who?: string; label?: string | null; scale?: number }) => {
     const m = t.title_id ? mine.get(t.title_id) : undefined;
     if (m) { setTitleOpen(null); setCard(m); } else setTitleOpen(t);
   };
   const [friendOpen, setFriendOpen] = useState<string | null>(null);
-  const [titleOpen, setTitleOpen] = useState<(MiniTitle & { section?: string; platform?: string | null; who?: string; label?: string | null }) | null>(null);
+  const [titleOpen, setTitleOpen] = useState<(MiniTitle & { section?: string; platform?: string | null; who?: string; label?: string | null; scale?: number }) | null>(null);
   const [delAsk, setDelAsk] = useState<Activity | null>(null);
   const press = useRef<number | null>(null);
   useBackLayer(!!titleOpen, () => setTitleOpen(null));
@@ -126,9 +127,9 @@ export default function Friends({ profile, onProfile, onBack, onMenu, onOpenFrie
                 <div className="feed-body">
                   <span className="feed-line">
                     {a.mine ? <strong>You</strong> : <button className="who-link" onClick={() => setFriendOpen(a.user_id)}>{a.name || (a.handle ? '@' + a.handle : 'Friend')}</button>}{' '}
-                    <button className="what-link" onClick={() => openTitle({ title_id: a.title_id, title: a.title, poster_url: a.poster_url, section: a.section, platform: a.platform, tier: a.tier, score: a.score, who: a.mine ? 'You' : (a.name || (a.handle ? '@' + a.handle : 'Friend')), label: a.kind === 'season_rated' ? a.seasons_label : a.kind === 'show_rated' ? 'the whole show' : a.seasons_label })}>{verb(a)} <strong>{a.title}</strong>{(a.kind === 'finished' || a.kind === 'started') && a.seasons_label ? ' · ' + a.seasons_label : ''}{a.kind === 'show_rated' ? ' (the whole show)' : ''}{a.coop_names?.filter(Boolean).length ? ' with ' + a.coop_names.filter(Boolean).join(', ') : ''}</button>
+                    <button className="what-link" onClick={() => openTitle({ title_id: a.title_id, title: a.title, poster_url: a.poster_url, section: a.section, platform: a.platform, tier: a.tier, score: a.score, scale: (a as { scale?: number }).scale, who: a.mine ? 'You' : (a.name || (a.handle ? '@' + a.handle : 'Friend')), label: a.kind === 'season_rated' ? a.seasons_label : a.kind === 'show_rated' ? 'the whole show' : a.seasons_label })}>{verb(a)} <strong>{a.title}</strong>{(a.kind === 'finished' || a.kind === 'started') && a.seasons_label ? ' · ' + a.seasons_label : ''}{a.kind === 'show_rated' ? ' (the whole show)' : ''}{a.coop_names?.filter(Boolean).length ? ' with ' + a.coop_names.filter(Boolean).join(', ') : ''}</button>
                   </span>
-                  <button className="feed-meta as-btn" onClick={() => openTitle({ title_id: a.title_id, title: a.title, poster_url: a.poster_url, section: a.section, platform: a.platform, tier: a.tier, score: a.score, who: a.mine ? 'You' : (a.name || (a.handle ? '@' + a.handle : 'Friend')), label: a.kind === 'season_rated' ? a.seasons_label : a.kind === 'show_rated' ? 'the whole show' : a.seasons_label })}>{tierOf(a.tier) && <span className="tier-under" style={{ background: tierOf(a.tier)!.color }}>{tierOf(a.tier)!.label}</span>}{a.score != null && <ScoreRing value={Number(a.score)} scale={profile.settings.scale ?? 5} size={22} fontSize={9} />}{a.kind === 'dropped' && <span className="tier-under none">Dropped</span>}
+                  <button className="feed-meta as-btn" onClick={() => openTitle({ title_id: a.title_id, title: a.title, poster_url: a.poster_url, section: a.section, platform: a.platform, tier: a.tier, score: a.score, scale: (a as { scale?: number }).scale, who: a.mine ? 'You' : (a.name || (a.handle ? '@' + a.handle : 'Friend')), label: a.kind === 'season_rated' ? a.seasons_label : a.kind === 'show_rated' ? 'the whole show' : a.seasons_label })}>{tierOf(a.tier) && <span className="tier-under" style={{ background: tierOf(a.tier)!.color }}>{tierOf(a.tier)!.label}</span>}{a.score != null && <TheirScore value={a.score == null ? null : Number(a.score)} theirs={(a as { scale?: number }).scale} mine={profile.settings.scale ?? 5} size={22} fontSize={9} />}{a.kind === 'dropped' && <span className="tier-under none">Dropped</span>}
                     {a.platform && ['console', 'pc', 'retro'].includes(a.section) && <PlatformIcon k={a.platform} size={10} />}<span className="muted tiny">{ago(a.created_at)}</span></button>
                   {reactBar(a)}
                 </div>
@@ -295,7 +296,7 @@ export default function Friends({ profile, onProfile, onBack, onMenu, onOpenFrie
           <div className="action-head"><Poster t={{ title: titleOpen.title, poster_url: titleOpen.poster_url }} w={52} h={76} /><span className="stack-sm"><strong>{titleOpen.title}</strong>{titleOpen.label && <span className="muted small">{titleOpen.label}</span>}</span></div>
           {(titleOpen.tier || titleOpen.score != null) && <div className="row nowrap their-rate"><span className="muted small grow">{titleOpen.who ?? 'Their'} rating</span>
             {tierOf(titleOpen.tier) && <span className="tier-under" style={{ background: tierOf(titleOpen.tier)!.color }}>{tierOf(titleOpen.tier)!.label}</span>}
-            {titleOpen.score != null && <ScoreRing value={Number(titleOpen.score)} scale={profile.settings.scale ?? 5} size={34} fontSize={12} />}</div>}
+            {titleOpen.score != null && <TheirScore value={Number(titleOpen.score)} theirs={titleOpen.scale ?? profile.settings.scale ?? 5} mine={profile.settings.scale ?? 5} size={34} fontSize={12} />}</div>}
           {titleOpen.title_id && mine.has(titleOpen.title_id) ? <button className="btn primary" onClick={() => { setCard(mine.get(titleOpen.title_id!)!); setTitleOpen(null); }}>Open my card</button>
             : titleOpen.title_id && titleOpen.section ? <button className="btn primary" onClick={() => addTitle(titleOpen)}>Add to Backlog</button> : null}
           <button className="btn" onClick={() => setTitleOpen(null)}>Close</button>

@@ -1,7 +1,7 @@
 {
   "name": "queued",
   "private": true,
-  "version": "4.28.1",
+  "version": "4.30.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

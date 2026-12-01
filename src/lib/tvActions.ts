@@ -29,8 +29,16 @@ export async function applyEpisodeMarks(item: LibItem, t: Title, eps: SeasonEps[
   const runLog = logs.find((l) => since && l.watched_at >= since) ?? null;
   if (p.complete && !isDone) {
     // the entry covers what you actually finished: the plan's seasons that are out (a season not out yet stays "for later")
-    await insertLog(item.id, { ...logScope(planOf(item) === null ? null : p.doneSeasons), watched_at: p.lastSeen ?? now, tier: (item as LibItem & { tier?: string | null }).tier ?? null, score: item.score ?? null, rewatch: !!item.rewatch } as Partial<ItemLog>);
-    await updateItem(item.id, { status: 'done', up_next: false, rewatch: false });
+    // the rating that goes with it: the whole show → your overall rating (in a rewatch — the rewatch's own);
+    // a season or a few → no rating here (each season keeps its own season rating)
+    const ov = ((item.overrides as Record<string, unknown> | null) ?? {}) as { run_tier?: string | null; run_score?: number | null };
+    const whole = planOf(item) === null;
+    const tier = whole ? (item.rewatch ? ov.run_tier ?? null : (item as LibItem & { tier?: string | null }).tier ?? null) : null;
+    const score = whole ? (item.rewatch ? ov.run_score ?? null : item.score ?? null) : null;
+    await insertLog(item.id, { ...logScope(whole ? null : p.doneSeasons), watched_at: p.lastSeen ?? now, tier, score, rewatch: !!item.rewatch } as Partial<ItemLog>);
+    // a finished rewatch's rating becomes the show's latest; the stand-in goes away
+    const rest = { ...((item.overrides as Record<string, unknown>) ?? {}) }; const hadRun = 'run_tier' in rest || 'run_score' in rest; delete rest.run_tier; delete rest.run_score;
+    await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, ...(item.rewatch && (ov.run_tier || ov.run_score != null) ? { tier: ov.run_tier ?? null, score: ov.run_score ?? null } : {}), ...(hadRun ? { overrides: rest } : {}) } as never);
     return { marks: next, finished: true };
   }
   if (!p.complete && isDone && runLog && !runLog.tier) {
