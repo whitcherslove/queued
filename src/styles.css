@@ -1584,3 +1584,4 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .sort-menu button { display: flex; justify-content: space-between; align-items: center; padding: 11px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; }
 .sort-menu button.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 700; }
 .sort-note { padding: 6px 12px 4px; }
+.fot-rated { white-space: nowrap; margin-right: 2px; }

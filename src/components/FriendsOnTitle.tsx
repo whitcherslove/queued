@@ -29,8 +29,10 @@ export default function FriendsOnTitle({ titleId, kind, myScale = 5 }: { titleId
                 {kind === 'game' && f.platform && <> <PlatformIcon k={f.platform} size={10} /></>}{f.platinum && <> <Platinum size={14} /></>}{f.steam_complete && <> <SteamPerfect size={14} /></>}</span>
               {(f.status === 'playing' || f.status === 'dropped') && f.label && <ProgressLine pct={f.pct ?? null} label={f.label} stopped={f.status === 'dropped'} />}
             </span>
-            {(f.status === 'done' || f.status === 'dropped') && tier && <span className="tier-under" style={{ background: tier.color }}>{tier.label}</span>}
-            {(f.status === 'done' || f.status === 'dropped') && f.score != null && <TheirScore value={Number(f.score)} theirs={(f as { scale?: number }).scale} mine={myScale} size={26} fontSize={10} />}
+            {/* a show: what the rating is for — "Full series", "Seasons 1–3", "Seasons 1–5 · all aired" */}
+            {kind === 'tv' && tier && f.rated && <span className="muted tiny fot-rated">{f.rated}</span>}
+            {(f.status === 'done' || f.status === 'dropped' || (kind === 'tv' && f.rated)) && tier && <span className="tier-under" style={{ background: tier.color }}>{tier.label}</span>}
+            {(f.status === 'done' || f.status === 'dropped' || (kind === 'tv' && f.rated)) && f.score != null && <TheirScore value={Number(f.score)} theirs={(f as { scale?: number }).scale} mine={myScale} size={26} fontSize={10} />}
             {f.status === 'dropped' && <span className="tier-under" style={{ background: '#A98BE0', color: '#fff' }}>Dropped</span>}
           </div>
         ); })}
