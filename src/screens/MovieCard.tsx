@@ -24,6 +24,7 @@ import { Ico, ListRow, RatingTiles, ScoreStepper } from '../components/Rate';
 import { ChevBtn, IconBack, MoreBtn, ReplayIcon } from '../components/Icons';
 import FriendsOnTitle from '../components/FriendsOnTitle';
 import SteamCard, { SteamPerfect } from '../components/SteamCard';
+import { ordinal } from '../lib/runs';
 import Platinum, { canPlatinum } from '../components/Platinum';
 import { useBackLayer } from '../lib/back';
 import { usePress } from '../lib/press';
@@ -475,8 +476,8 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
           const runs = [...logs].sort((a, b) => a.watched_at.localeCompare(b.watched_at));
           const hasCurrent = !!isPlaying || (planned && logs.length > 0);
           if (runs.length + (hasCurrent ? 1 : 0) < 2) return null;
-          const first = game ? '1st run' : book ? '1st read' : '1st watch';
-          const label = (i: number) => (i === 0 ? first : W.rewatch + (i > 1 ? ' ' + i : ''));
+          // "1st watch", "2nd run", "3rd read" — right whatever happened in each
+          const label = (i: number) => ordinal(i + 1) + (game ? ' run' : book ? ' read' : ' watch');
           const sel = hasCurrent ? runSel : runSel === runs[runs.length - 1]?.id ? 'now' : runSel;
           // more than two: the last finished + the current one (or the last two); the rest behind "+N earlier"
           const past = hasCurrent ? runs : runs.slice(0, -1);   // tabs other than the state card's

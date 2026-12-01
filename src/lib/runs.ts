@@ -5,6 +5,18 @@ export const FIRST_KEY = '1970-01-01T00:00:00+00:00';
 const ms = (k: string | null | undefined) => new Date(k ?? FIRST_KEY).getTime();
 export const sameKey = (a: string | null | undefined, b: string | null | undefined) => ms(a) === ms(b);
 
+/** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th, 21st */
+export function ordinal(n: number): string {
+  const t = n % 100;
+  return n + (t >= 11 && t <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th');
+}
+/** "2023", or "2025–26" when a viewing spans years */
+export function years(dates: string[]): string {
+  const ys = dates.map((d) => d.slice(0, 4)).sort();
+  if (!ys.length) return '';
+  return ys[0] === ys[ys.length - 1] ? ys[0] : ys[0] + '–' + ys[ys.length - 1].slice(2);
+}
+
 export interface ShowRun { key: string; logs: ItemLog[]; current: boolean; label: string }
 
 /**
@@ -27,9 +39,8 @@ export function showRuns(logs: ItemLog[], now: { rewatching: boolean; since: str
     logs: r.logs.sort((a, b) => a.watched_at.localeCompare(b.watched_at))
   })).sort((a, b) => (a.current ? 1 : 0) - (b.current ? 1 : 0) || (a.logs[0]?.watched_at ?? '').localeCompare(b.logs[0]?.watched_at ?? ''));
   return runs.map((r, i) => {
-    const name = i === 0 ? '1st watch' : 'Rewatch' + (i > 1 ? ' ' + i : '');
-    const when = r.current ? (now.playing ? 'Now' : 'Planned') : (r.logs[r.logs.length - 1]?.watched_at ?? r.key).slice(0, 4);
-    return { ...r, label: name + ' · ' + when };
+    const when = r.current ? (now.playing ? 'Now' : 'Planned') : years(r.logs.map((l) => l.watched_at));
+    return { ...r, label: ordinal(i + 1) + ' watch · ' + when };
   });
 }
 
