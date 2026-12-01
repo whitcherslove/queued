@@ -298,7 +298,9 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   })();
   // during a rewatch only marks made in this rewatch count
   const runFrom = item?.rewatch && item?.run_started_at ? item.run_started_at : null;
-  const canPin = !isPlaying && st.state !== 'dropped';
+  // Up next is for something you can start: Backlog (also a planned rewatch), a new season out — not a show you've finished
+  // and nothing new is coming for (to watch it again: Rewatch puts it in Backlog). Already pinned → stays, so it can be unpinned.
+  const canPin = !isPlaying && st.state !== 'dropped' && (item.up_next || !['finished', 'upToDate', 'caughtUp'].includes(st.state) || (item.status === 'backlog'));
   const unwatchedAired = epsView.flatMap((se) => se.episodes.filter((e) => e.air_date && e.air_date <= todayIso() && !marks.some((m) => m.season === (e.s ?? se.season) && m.episode === e.n && (!runFrom || m.watched_at >= runFrom))).map((e) => ({ season: e.s ?? se.season, episode: e.n })));
   // nothing has aired yet (a show that premieres later) → nothing to start
   const anyAired = eps.some((se) => se.episodes.some((e) => e.air_date && e.air_date <= todayIso())) || (!!t.release_date && t.release_date <= todayIso() && !eps.length);
