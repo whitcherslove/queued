@@ -228,8 +228,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   };
   const setSeasonRating = async (n: number, patch: { tier?: string | null; score?: number | null }) => {
     await saveSeasonRating(item.id, n, patch, tabKey);
-    if (tabKey !== curKey || onFirst) return;   // an earlier viewing's season: no journal entry of this viewing to update
-    const l = logs.filter((x) => singleOf(x) === n).sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0];
+    // only this viewing's own one-season entry — never another viewing's
+    const l = logs.filter((x) => singleOf(x) === n && sameRun(x.run_key, tabKey)).sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0];
     if (l) await updateLog(l.id, patch);
   };
   const freshEntry = (() => { const l = runLog ?? last; if (!l || singleOf(l) != null) return null; return runLog || Date.now() - new Date(l.watched_at).getTime() < 30 * 864e5 ? l : null; })();
