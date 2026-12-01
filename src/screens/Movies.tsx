@@ -272,8 +272,9 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   const soon = useMemo(() => rest.filter((it) => movieState(it, it.title, null, today) === 'comingSoon' || (isTv && !it.title.release_date && it.status === 'backlog' && isUpcoming(it.title)))
     .sort((x, y) => (x.title.release_date ?? '9999').localeCompare(y.title.release_date ?? '9999')), [rest, today, isTv]);
   // Backlog sort (remembered per section): your own order, or by date added / release / Metascore / length / name
-  const [sortMode, setSortModeS] = useState<string>(() => { try { return localStorage.getItem('queued.sort.' + section) ?? 'mine'; } catch { return 'mine'; } });
-  const setSortMode = (v: string) => { setSortModeS(v); try { localStorage.setItem('queued.sort.' + section, v); } catch { /* ignore */ } };
+  const [sortOpen, setSortOpen] = useState(false);
+  const [sortMode, setSortModeS] = useState<string>(() => { try { return localStorage.getItem('queued.sort2.' + section) ?? 'added'; } catch { return 'mine'; } });
+  const setSortMode = (v: string) => { setSortModeS(v); try { localStorage.setItem('queued.sort2.' + section, v); } catch { /* ignore */ } };
   const lengthOf = (it: LibItem) => { const d = (it.title.data ?? {}) as { ttb?: { main?: number | null }; pages?: number | null }; return isGame ? d.ttb?.main ?? 1e9 : isBook ? d.pages ?? 1e9 : it.title.runtime ?? 1e9; };
   const deep = useMemo(() => {
     const list = rest.filter((it) => !outNow.includes(it) && !soon.includes(it));
@@ -639,9 +640,20 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16l-6 8v5l-4 2v-7L4 5z" /></svg>
             {nF > 0 && <span className="filter-dot">{nF}</span>}
           </button>
-          <button className={'icon-btn boxed' + (edit ? ' active' : '')} aria-label="Reorder" aria-pressed={edit} onClick={() => { if (!edit && sortMode !== 'mine') setSortMode('mine'); setEdit(!edit); }}>
+          <button className={'icon-btn boxed' + (edit ? ' active' : '')} aria-label="Reorder" aria-pressed={edit} onClick={() => { if (edit) { setEdit(false); return; } if (tab === 'backlog') { setSortOpen(!sortOpen); return; } setEdit(true); }}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 4v16M8 4L4 8M8 4l4 4M16 20V4M16 20l-4-4M16 20l4-4" /></svg>
           </button>
+          {sortOpen && !edit && <>
+            <button className="sheet-scrim sort-scrim" aria-label="Close" onClick={() => setSortOpen(false)} />
+            <div className="sort-menu" role="menu" aria-label="Sort the Backlog">
+              {([['added', 'Recently added'], ['mine', 'My order (drag to arrange)'], ['newest', 'Release date · newest'], ['oldest', 'Release date · oldest'], ['metascore', 'Metascore'],
+                ['shortest', isGame ? 'Shortest to beat' : isBook ? 'Fewest pages' : 'Shortest'], ['az', 'A–Z']] as [string, string][]).map(([k, l]) => (
+                <button key={k} role="menuitemradio" aria-checked={sortMode === k} className={sortMode === k ? 'on' : ''}
+                  onClick={() => { setSortMode(k); setSortOpen(false); if (k === 'mine') setEdit(true); }}>{l}{sortMode === k && <span aria-hidden="true">✓</span>}</button>
+              ))}
+              <span className="muted tiny sort-note">Sorts “Everything else”. Groups above it stay by release date.</span>
+            </div>
+          </>}
         </div>
         <div className={'search' + (searchingMode ? ' active' : '')}>
           <IconSearch />
@@ -806,12 +818,6 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
                 );
               };
               return <>
-                {!edit && rest.length > 1 && <label className="sort-row"><span className="muted small">Sort</span>
-                  <select value={sortMode} onChange={(e) => setSortMode(e.target.value)} aria-label="Sort the Backlog">
-                    <option value="mine">My order</option><option value="added">Recently added</option><option value="newest">Release date · newest</option>
-                    <option value="oldest">Release date · oldest</option><option value="metascore">Metascore</option>
-                    <option value="shortest">{isGame ? 'Shortest to beat' : isBook ? 'Fewest pages' : isTv ? 'Shortest episodes' : 'Shortest'}</option><option value="az">A–Z</option>
-                  </select></label>}
                 {isTv && watchingRows.newSeason.length > 0 && wSection('newSeason', 'New season out', 'A season you haven’t started is out', watchingRows.newSeason)}
                 {isTv && watchingRows.lastChance.length > 0 && wSection('lastChance', 'Last chance', 'Ended shows with seasons you haven’t watched', watchingRows.lastChance)}
                 {block('out', 'Out now', 'Released this year', outNow, 'o')}

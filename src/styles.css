@@ -1577,3 +1577,10 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .earlier-list button { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 0; border-top: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: left; font-size: 14px; }
 .earlier-list button:first-child { border-top: 0; }
 .earlier-row { width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--accent); text-align: left; font-size: 14px; font-weight: 700; }
+
+/* Reorder → sort the Backlog */
+.sort-scrim { position: fixed; inset: 0; z-index: 40; background: transparent; }
+.sort-menu { position: fixed; right: 16px; top: calc(118px + env(safe-area-inset-top, 0px)); z-index: 41; min-width: 240px; display: flex; flex-direction: column; padding: 6px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+.sort-menu button { display: flex; justify-content: space-between; align-items: center; padding: 11px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; }
+.sort-menu button.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 700; }
+.sort-note { padding: 6px 12px 4px; }

@@ -163,14 +163,16 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const ratingsTab = ratings.filter((r) => sameRun(r.run_key, tabKey));
   const firstCovers = (n: number) => !!pastRun && pastRun.logs.some((l) => !l.dropped && (() => { const ls = logSeasons(l); return !ls || ls.includes(n); })());
   const runLog = logs.find((l) => since && l.watched_at >= since) ?? null;
-  const currentLog = isDone ? (runLog ?? last) : null;
+  const currentLog = firstLog ?? (isDone ? (runLog ?? last) : null);   // an earlier viewing open in the tabs → its entry
   const planned = (isBack || isPlaying) && logs.length > 0;
   // My take = your overall rating of the show. It's not tied to season ratings or to journal entries.
   // During a rewatch, My take is the rewatch's own rating (kept apart until it's finished); the cover keeps the last finished one.
   const runOv = ((item.overrides as Record<string, unknown> | null) ?? {}) as { run_tier?: string | null; run_score?: number | null };
-  const tr = tierOf(rewatchNow ? runOv.run_tier ?? null : item.tier);
+  // My take: an earlier viewing → its own entry's rating; a rewatch → the rewatch's own; else the show's
+  const takeTier = firstLog ? firstLog.tier ?? null : rewatchNow ? runOv.run_tier ?? null : item.tier;
+  const tr = tierOf(takeTier);
   const origTr = tierOf(item.tier);
-  const score = rewatchNow ? runOv.run_score ?? null : item.score;
+  const score = firstLog ? firstLog.score ?? null : rewatchNow ? runOv.run_score ?? null : item.score;
   const tileScore = item.score;
   const seasons = seasonsOf(t);
   const plan = planOf(item);
@@ -233,8 +235,10 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const syncFresh = (patch: { tier?: string | null; score?: number | null }) => { const l = freshEntry; if (!l) return; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, ...patch } : x))); updateLog(l.id, patch).catch(() => undefined); };
   const toggleLogRewatch = (l: ItemLog) => { const v = !l.rewatch; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, rewatch: v } : x))); updateLog(l.id, { rewatch: v }).then(onChanged).catch(() => setError('Couldn’t save. Try again.')); };
   const saveRun = (patch: { run_tier?: string | null; run_score?: number | null }) => { const ov = { ...((item.overrides as Record<string, unknown>) ?? {}), ...patch }; setItem({ ...item, overrides: ov } as never); updateItem(item.id, { overrides: ov } as never).then(onChanged).catch(() => setError('Couldn’t save. Try again.')); };
-  const pickTier = (id: string) => { if (!id) return; if (rewatchNow) { saveRun({ run_tier: runOv.run_tier === id ? null : id }); return; } const v = item.tier === id ? null : id; syncFresh({ tier: v }); optimistic(() => setItem({ ...item, tier: v }), () => setItem({ ...item, tier: item.tier }), () => updateItem(item.id, { tier: v })); };
-  const setScore = (v: number | null) => { setPreview(undefined); if (rewatchNow) { saveRun({ run_score: v }); return; } syncFresh({ score: v }); const was = item.score; optimistic(() => setItem({ ...item, score: v }), () => setItem({ ...item, score: was }), () => updateItem(item.id, { score: v })); };
+  const latestDone = !!firstLog && runs.filter((r) => !r.current).slice(-1)[0]?.key === pastRun?.key;
+  const ratePast = (patch: { tier?: string | null; score?: number | null }) => { const l = firstLog!; setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, ...patch } : x))); guard(async () => { await setLogRating(l, patch); if (latestDone) await updateItem(item.id, patch as never); })(); };
+  const pickTier = (id: string) => { if (!id) return; if (firstLog) { ratePast({ tier: firstLog.tier === id ? null : id }); return; } if (rewatchNow) { saveRun({ run_tier: runOv.run_tier === id ? null : id }); return; } const v = item.tier === id ? null : id; syncFresh({ tier: v }); optimistic(() => setItem({ ...item, tier: v }), () => setItem({ ...item, tier: item.tier }), () => updateItem(item.id, { tier: v })); };
+  const setScore = (v: number | null) => { setPreview(undefined); if (firstLog) { ratePast({ score: v }); return; } if (rewatchNow) { saveRun({ run_score: v }); return; } syncFresh({ score: v }); const was = item.score; optimistic(() => setItem({ ...item, score: v }), () => setItem({ ...item, score: was }), () => updateItem(item.id, { score: v })); };
   const rewOn = currentLog ? currentLog.rewatch : !!item.rewatch;
   const optimistic = (apply: () => void, revert: () => void, save: () => Promise<void>) => {
     apply();
@@ -398,44 +402,30 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
               })()}
             </div>
           );
-          if (onFirst && firstLog) return (
-            <>
-              {tabs}
-              <section className="card state-card past-run" data-state="finished">
-                <span className="state-head-text">
-                  <span className="state-pill" data-state="finished">Watched</span>
-                  <span className="state-title">Finished on {longDate(firstLog.watched_at)}</span>
-                  <span className="small muted">{pastRun!.logs.filter((l) => !l.dropped).map((l) => scopeShort(l)).join(" · ")}</span>
-                </span>
-                <div className="take-line static"><span className="take-label">My take</span>
-                  {firstTr ? <span className="pill" style={{ background: firstTr.color, color: '#17161A' }}>{firstTr.label}</span> : <span className="muted small">No rating</span>}
-                  {firstLog.score != null && <ScoreRing value={firstLog.score} scale={scale} size={30} fontSize={11} />}</div>
-                <RatingTiles label="1st watch rating" value={firstLog.tier ?? null} onPick={(v) => guard(async () => { const nv = firstLog.tier === v ? null : v; setLogs((ls) => ls.map((x) => (x.id === firstLog.id ? { ...x, tier: nv } : x))); await setLogRating(firstLog, { tier: nv }); if (latestDone) await updateItem(item.id, { tier: nv }); })()} />
-                <div className="score-row"><span className="small strong">Score</span>
-                  <ScoreStepper size="sm" label="1st watch score" value={firstLog.score ?? null} scale={scale} onChange={(sc) => guard(async () => { setLogs((ls) => ls.map((x) => (x.id === firstLog.id ? { ...x, score: sc } : x))); await setLogRating(firstLog, { score: sc }); if (latestDone) await updateItem(item.id, { score: sc }); })()} /></div>
-              </section>
-            </>
-          );
           return (
             <>
             {tabs}
             <section id="my-take" className={'card state-card' + (statusPress.pressed ? ' pressed' : '')} data-state={shownState(st.state, !!item.up_next)}>
               {/* tap the top part to show / hide the extra options at the bottom */}
               <button className="state-head" aria-expanded={takeOpen} {...statusPress.bind} onClick={() => { setTakeOpen(!takeOpen); setConfirmDrop(false); }}>
-                <span className="state-head-text">
+                {firstLog ? <span className="state-head-text">
+                  <span className="state-pill" data-state="finished">Watched</span>
+                  <span className="state-title">Finished on {longDate(firstLog.watched_at)}</span>
+                  <span className="small muted">{pastRun!.logs.filter((l) => !l.dropped).map((l) => scopeShort(l)).join(' · ')}</span>
+                </span> : <span className="state-head-text">
                   <span className="state-pill" data-state={pill.k}>{pill.label}</span>
                   <span className="state-title">{title}</span>
                   {sub && <span className="small muted">{sub}</span>}
-                </span>
+                </span>}
                 <ChevBtn open={takeOpen} />
               </button>
-              {takeOpen && (isBack || isPlaying) && (
+              {takeOpen && !firstLog && (isBack || isPlaying) && (
                 <button className="plan-link" onClick={() => setScopeFor('plan')}>
                   <span className="li-icon" aria-hidden="true">{Ico.seasons}</span><span className="grow">{planLabel.split(' · ')[0]}</span><span className="muted small">Change ›</span>
                 </button>
               )}
               {/* main buttons: Start watching / Up next; "Finished" only in the unfolded card, right under the plan (fewer accidental taps) */}
-              {confirmAll ? (
+              {firstLog ? null : confirmAll ? (
                 <div className="state-actions confirm-all">
                   <span className="small grow">Finished? This marks all {unwatchedAired.length} aired {unwatchedAired.length === 1 ? 'episode' : 'episodes'} as watched.</span>
                   <button className="btn" onClick={() => setConfirmAll(false)}>Cancel</button>
@@ -454,7 +444,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
             <button className="take-line" {...statusPress.bind} onClick={() => setTakeOpen(true)} aria-expanded="false">
               <span className="take-line-label">My take</span>
               {!ready ? null : tr ? <span className="pill" style={{ background: tr.color, color: '#17161A' }}>{tr.label}</span>
-                : isDone ? <span className="pill" style={{ background: 'var(--surface2)', color: 'var(--ink)' }}>Not rated</span>
+                : isDone || firstLog ? <span className="pill" style={{ background: 'var(--surface2)', color: 'var(--ink)' }}>Not rated</span>
                 : <span className="pill" style={{ background: 'var(--surface2)', color: 'var(--muted)' }}>{isPlaying ? 'Watching' : planned ? (item.rewatch ? 'Rewatch · Backlog' : 'Next seasons · Backlog') : 'Not watched yet'}</span>}
               {rewOn && <span className="rew-icon" role="img" aria-label="Rewatch">{EYE_PLUS}</span>}
               {score !== null && <ScoreRing value={score} scale={scale} size={30} fontSize={11} />}
@@ -463,8 +453,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
             <div className="take-body">
               <span className="take-line-label">My take</span>
               {justFinished && <span className="just-finished">Just finished · rate it</span>}
-              <span className="muted small">Your overall rating of the show. Seasons are rated in Seasons.</span>
-              <RatingTiles value={item.tier} onPick={(v) => pickTier(v ?? item.tier ?? '')} />
+              <span className="muted small">{firstLog ? 'Your overall rating of this viewing. Its seasons are rated in Seasons.' : rewatchNow ? 'Your overall rating of this rewatch — the earlier ones keep theirs.' : 'Your overall rating of the show. Seasons are rated in Seasons.'}</span>
+              <RatingTiles value={takeTier} onPick={(v) => pickTier(v ?? takeTier ?? '')} />
               <ScoreStepper value={score} scale={scale} onChange={(v) => setScore(v)} />
               <div className="list-group">
                 {currentLog && <ListRow icon={Ico.date} label="Finished on"><DateField label="Finished on" value={localDay(currentLog.watched_at)} onChange={(d) => { const l = currentLog; guard(async () => { await updateLog(l.id, { watched_at: withLocalDay(l.watched_at, d) }); })(); }} /></ListRow>}
@@ -479,7 +469,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
               </div>
             </div>
           )}
-              {takeOpen && (confirmDrop ? (
+              {takeOpen && !firstLog && (confirmDrop ? (
                 <div className="quiet-row"><span className="small grow">Drop {t.title}? It disappears from your lists; entries stay in Watched.</span>
                   <button className="link" onClick={() => setConfirmDrop(false)}>Cancel</button><button className="link danger" onClick={() => { setConfirmDrop(false); act(() => dropShow(item)); }}>Drop</button></div>
               ) : (
