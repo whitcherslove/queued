@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useBackLayer } from '../lib/back';
 
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -17,7 +18,8 @@ export default function DateField({ value, onChange, label, id }: { value: strin
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="5" width="18" height="16" rx="2.5" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>
         {value ? pretty(value) : 'Pick a date'}
       </button>
-      {open && <DateSheet value={value || todayIso()} label={label} onClose={() => setOpen(false)} onPick={(d) => { setOpen(false); if (d !== value) onChange(d); }} />}
+      {/* drawn over the whole app (a card's own layer can clip it — e.g. inside Viewings) */}
+      {open && createPortal(<DateSheet value={value || todayIso()} label={label} onClose={() => setOpen(false)} onPick={(d) => { setOpen(false); if (d !== value) onChange(d); }} />, document.body)}
     </>
   );
 }

@@ -24,3 +24,9 @@ describe('show viewings', () => {
     expect(showRuns([log('2023-09-08T12:00:00Z', null)], { rewatching: false, since: null, playing: false })).toHaveLength(1);
   });
 });
+describe('show viewings in the order they happened', () => {
+  it('an older entry flagged "rewatch" (its own key) and a newer one not flagged: the older is still the 1st watch', () => {
+    const runs = showRuns([log('2021-08-01T00:00:00Z', '2021-08-01T00:00:00Z'), log('2026-03-01T00:00:00Z', '1970-01-01T00:00:00Z')], { rewatching: false, since: null, playing: false });
+    expect(runs.map((r) => r.label)).toEqual(['1st watch · 2021', 'Rewatch · 2026']);
+  });
+});

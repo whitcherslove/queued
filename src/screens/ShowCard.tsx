@@ -18,7 +18,7 @@ import Overview from '../components/Overview';
 import { Ico, ListRow, RatingTiles, ScoreStepper } from '../components/Rate';
 import ScopeSheet from '../components/ScopeSheet';
 import { ChevBtn, IconBack, MoreBtn } from '../components/Icons';
-import { FIRST_KEY, inRun, sameKey, showRuns } from '../lib/runs';
+import { inRun, sameKey, showRuns } from '../lib/runs';
 import FriendsOnTitle from '../components/FriendsOnTitle';
 import { useBackLayer } from '../lib/back';
 import { usePress } from '../lib/press';
@@ -626,7 +626,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
               </div>
             );
           })()}
-          {[...logs].sort((a, b) => (hasTabs ? new Date(b.run_key ?? FIRST_KEY).getTime() - new Date(a.run_key ?? FIRST_KEY).getTime() : 0) || b.watched_at.localeCompare(a.watched_at)).map((l, i, arr) => {
+          {[...logs].sort((a, b) => (hasTabs ? runs.findIndex((r) => sameKey(r.key, b.run_key)) - runs.findIndex((r) => sameKey(r.key, a.run_key)) : 0) || b.watched_at.localeCompare(a.watched_at)).map((l, i, arr) => {
             // grouped by viewing when there's more than one: a header before the first entry of each
             const gi = hasTabs ? runs.findIndex((r) => sameKey(r.key, l.run_key)) : -1;
             if (hasTabs && runs.length > 2 && !vwAll && gi >= 0 && gi < runs.length - 2) {
