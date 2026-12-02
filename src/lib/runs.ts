@@ -23,7 +23,7 @@ export interface ShowRun { key: string; logs: ItemLog[]; current: boolean; label
  * A show's viewings, oldest first: its journal entries grouped by the viewing they belong to,
  * plus the rewatch going on now (even before it has any entry). Labels: "1st watch · 2023", "Rewatch · 2025", "Rewatch 2 · Now".
  */
-export function showRuns(logs: ItemLog[], now: { rewatching: boolean; since: string | null; playing: boolean }): ShowRun[] {
+export function showRuns(logs: ItemLog[], now: { rewatching: boolean; since: string | null; playing: boolean; ongoing?: boolean }): ShowRun[] {
   const byKey = new Map<number, { key: string; logs: ItemLog[] }>();
   for (const l of logs) {
     const k = l.run_key ?? FIRST_KEY, m = ms(k);
@@ -38,8 +38,14 @@ export function showRuns(logs: ItemLog[], now: { rewatching: boolean; since: str
     key: r.key, current: m === curMs,
     logs: r.logs.sort((a, b) => a.watched_at.localeCompare(b.watched_at))
   })).sort((a, b) => (a.current ? 1 : 0) - (b.current ? 1 : 0) || (a.logs[0]?.watched_at ?? '').localeCompare(b.logs[0]?.watched_at ?? ''));
+  const thisYear = String(new Date().getFullYear());
   return runs.map((r, i) => {
-    const when = r.current ? (now.playing ? 'Now' : 'Planned') : years(r.logs.map((l) => l.watched_at));
+    // a viewing still open — the rewatch going on, or the latest one of a show still airing (its next season continues it):
+    // "2024–Now"; started this year → "Now"
+    const open = r.current || (!!now.ongoing && i === runs.length - 1 && !now.rewatching);
+    const start = (r.logs[0]?.watched_at ?? r.key).slice(0, 4);
+    const when = r.current && !r.logs.length ? (now.playing ? 'Now' : 'Planned')
+      : open ? (start === thisYear ? 'Now' : start + '–Now') : years(r.logs.map((l) => l.watched_at));
     return { ...r, label: ordinal(i + 1) + ' watch · ' + when };
   });
 }

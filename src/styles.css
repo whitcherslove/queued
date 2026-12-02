@@ -139,7 +139,7 @@ button { cursor: pointer; }
 /* step 3 — movie card */
 .ring { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .ring svg { position: absolute; inset: 0; }
-.ring span { position: relative; font-family: Arial, 'Helvetica Neue', sans-serif; font-weight: 800; letter-spacing: -.5px; line-height: 1; }
+.ring .ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: 'Onest', system-ui, sans-serif; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0; line-height: 1; }
 .card-screen { position: fixed; inset: 0; z-index: 15; background: var(--bg); overflow-y: auto; scrollbar-width: none; }
 .card-screen::-webkit-scrollbar { display: none; }
 .card-loading { padding: 40px 20px; color: var(--muted); }
@@ -272,7 +272,6 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 @media (prefers-reduced-motion: reduce) { .card-screen { animation: none; } button:active { transform: none; } }
 
 .ring { color: var(--ink); }
-.ring > span { display: none; }
 .poster-ring .ring { color: #fff; }
 
 .rew-mark { display: inline-flex; color: #39C316; flex: none; }

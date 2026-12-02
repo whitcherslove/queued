@@ -151,7 +151,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const since = item.run_started_at ?? '';
   const rewatchNow = !!item.rewatch && (item.status === 'backlog' || item.status === 'playing');
   // every viewing of the show: tabs in My take, groups in Viewings
-  const runs = showRuns(logs, { rewatching: rewatchNow, since: since || null, playing: item.status === 'playing' });
+  const runs = showRuns(logs, { rewatching: rewatchNow, since: since || null, playing: item.status === 'playing', ongoing: !isEnded(t) });
   const hasTabs = runs.length >= 2;
   const stateRunIdx = rewatchNow ? runs.findIndex((r) => r.current) : runs.length - 1;   // the viewing the state card is about
   const selIdx = runTab === 'now' ? stateRunIdx : runs.findIndex((r) => r.key === runTab);

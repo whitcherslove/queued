@@ -35,3 +35,11 @@ describe('ordinals', () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd']);
   });
 });
+describe('a viewing still open', () => {
+  it('a show still airing: the latest viewing reads "2024–Now" (its next season continues it); an ended show keeps its years', () => {
+    const logs = [log('2021-09-05T00:00:00Z', '1970-01-01T00:00:00Z'), log('2023-10-14T00:00:00Z', '1970-01-01T00:00:00Z'),
+      log('2024-09-30T00:00:00Z', '2023-10-14T00:00:01Z'), log('2026-11-06T00:00:00Z', '2023-10-14T00:00:01Z')];
+    expect(showRuns(logs, { rewatching: false, since: null, playing: false, ongoing: true }).map((r) => r.label)).toEqual(['1st watch · 2021–23', '2nd watch · 2024–Now']);
+    expect(showRuns(logs, { rewatching: false, since: null, playing: false, ongoing: false }).map((r) => r.label)).toEqual(['1st watch · 2021–23', '2nd watch · 2024–26']);
+  });
+});
