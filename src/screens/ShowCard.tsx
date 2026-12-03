@@ -753,7 +753,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
             window.setTimeout(() => setRateFocus(null), 3000);
           }
           const nowCovered = new Set([...coveredSet, ...list]);
-          if (seasons.some((x) => !nowCovered.has(x.n))) setWhatNow(true);
+          // ask "what now?" only if a season you haven't watched is already out (one not out yet just waits — it'll be "New season out")
+          if (seasons.some((x) => !nowCovered.has(x.n) && !!x.air_date && x.air_date <= today)) setWhatNow(true);
         })(); }} />}
 
 
@@ -763,8 +764,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
           <div className="sheet" role="dialog" aria-label="What now?">
             <div className="stack-sm"><strong className="sheet-title">What now?</strong><span className="muted small">There are seasons you haven’t watched.</span></div>
             <div className="choice-buttons">
-              <button className="choice primary" onClick={() => { setWhatNow(false); guard(async () => { await startWatching(item, seasons.filter((x) => !coveredOrSeen(x.n)).map((x) => x.n)); })(); }}><strong>Keep watching</strong><span>Watching › In progress</span></button>
-              <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await moveToBacklog(item, seasons.filter((x) => !coveredOrSeen(x.n)).map((x) => x.n), topPos); })(); }}><strong>Continue later</strong><span>Put the rest in Backlog</span></button>
+              <button className="choice primary" onClick={() => { setWhatNow(false); guard(async () => { await startWatching(item, seasons.filter((x) => !coveredOrSeen(x.n) && !!x.air_date && x.air_date <= today).map((x) => x.n)); })(); }}><strong>Keep watching</strong><span>Watching › In progress</span></button>
+              <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await moveToBacklog(item, seasons.filter((x) => !coveredOrSeen(x.n) && !!x.air_date && x.air_date <= today).map((x) => x.n), topPos); })(); }}><strong>Continue later</strong><span>Put the rest in Backlog</span></button>
               <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await dropShow(item); })(); }}><strong>Drop it</strong><span>Hide it from every list</span></button>
               <button className="choice ghost" onClick={() => setWhatNow(false)}>Decide later</button>
             </div>
