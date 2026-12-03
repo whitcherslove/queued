@@ -100,6 +100,10 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
 
   // swipe to the previous / next show (DOM transforms while dragging, like the movie card)
   const swipeEl = useRef<HTMLDivElement>(null);
+  const settled = useRef(false); const settleNow = useRef<() => void>(() => {});
+  // everything out is watched but the show is still in Watching (marks came in a race or another way) → close it now, once
+  useEffect(() => { settleNow.current(); });
+  const marksNow = useRef<typeof marks>([]); const itemNow = useRef<LibItem | null>(null); const queue = useRef<Promise<void>>(Promise.resolve());
   const raf = useRef(0);
   const swRef = useRef<{ x: number; y: number; mode: '' | 'h' | 'v'; dx: number; vx: number; lx: number; lt: number } | null>(null);
   const lastSwipe = useRef(0);
@@ -191,7 +195,15 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const changed = async () => { await reload(); onChanged(); };
   const guard = (fn: () => Promise<void>) => async () => { try { setError(''); await fn(); await changed(); } catch { setError('Something went wrong. Try again.'); } };
 
-  const applyMarks = (list: { season: number; episode: number }[], on: boolean) => guard(async () => {
+  // taps queue up and each one works from the latest marks — quick taps on several seasons can't miss each other
+  settleNow.current = () => {
+    if (settled.current || !ready || item.status !== 'playing' || !eps.length) return;
+    if (progress(item, t, eps, marks).complete) { settled.current = true; void applyMarks([], true); }
+  };
+  marksNow.current = marks; itemNow.current = item;
+  const applyMarks = (list: { season: number; episode: number }[], on: boolean) => { queue.current = queue.current.then(() => applyMarksNow(list, on)); return queue.current; };
+  const applyMarksNow = (list: { season: number; episode: number }[], on: boolean) => guard(async () => {
+    const marks = marksNow.current, item = itemNow.current!;
     // a season is "done" when every aired episode of it is marked (during a rewatch: marked in this rewatch)
     const seasonDone = (n: number, ms: typeof marks) => {
       const aired = (eps.find((e) => e.season === n)?.episodes ?? []).filter((e) => e.air_date && e.air_date <= today);
@@ -200,7 +212,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
     const touched = [...new Set(list.map((x) => x.season))];
     const before = new Set(touched.filter((n) => seasonDone(n, marks)));
     const r = await applyEpisodeMarks(item, t, eps, marks, logs, list, on);
-    setMarksState(r.marks);
+    marksNow.current = r.marks; setMarksState(r.marks);
+    if (r.finished) itemNow.current = { ...item, status: 'done' } as LibItem;   // the next queued tap must not close it twice
     const justDone = on ? touched.filter((n) => !before.has(n) && seasonDone(n, r.marks)).sort((a, b) => b - a)[0] : undefined;
     if (r.finished) { setJustFinished(true); setTakeOpen(true); }
     if (justDone != null) {

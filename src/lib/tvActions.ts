@@ -1,6 +1,6 @@
 import type { ItemLog, LibItem, Mark, SeasonEps, Title } from './types';
 import { deleteLog, insertLog, setMarks, updateItem } from './remote';
-import { coveredSeasons, logScope, planOf, progress, seasonsOf, todayIso } from './tv';
+import { coveredSeasons, isEnded, logScope, planOf, progress, seasonsOf, todayIso } from './tv';
 
 /**
  * Mark or unmark episodes, then move the show between Backlog / Watching / Watched
@@ -32,7 +32,8 @@ export async function applyEpisodeMarks(item: LibItem, t: Title, eps: SeasonEps[
     // the rating that goes with it: the whole show → your overall rating (in a rewatch — the rewatch's own);
     // a season or a few → no rating here (each season keeps its own season rating)
     const ov = ((item.overrides as Record<string, unknown> | null) ?? {}) as { run_tier?: string | null; run_score?: number | null };
-    const whole = planOf(item) === null;
+    // "Full series" only for a show that has ended; a running one records the seasons you finished (more will come)
+    const whole = planOf(item) === null && isEnded(t);
     const tier = whole ? (item.rewatch ? ov.run_tier ?? null : (item as LibItem & { tier?: string | null }).tier ?? null) : null;
     const score = whole ? (item.rewatch ? ov.run_score ?? null : item.score ?? null) : null;
     await insertLog(item.id, { ...logScope(whole ? null : p.doneSeasons), watched_at: p.lastSeen ?? now, tier, score, rewatch: !!item.rewatch } as Partial<ItemLog>);
