@@ -90,6 +90,11 @@ describe('show state', () => {
     expect(showState({ status: 'dropped' }, run, [log([1])]).state).toBe('dropped');
     expect(showState({ status: 'backlog', plan_seasons: [3] }, run, [log([1, 2])]).state).toBe('backlog');
   });
+  it('"I\'ve seen it" → Later: seasons left that are already out wait in New season out / Last chance, even ones older than the entry', () => {
+    // seasons 1 seen (entry dated 2025); seasons 2 (2021) and 3 (2026) are out, 4 is not → New season out with 2 and 3
+    expect(showState({ status: 'done' }, run, [log([1], '2025-06-01T20:00:00Z')], null, '2026-10-28')).toEqual({ state: 'newSeason', seasons: [2, 3] });
+    expect(showState({ status: 'done' }, ended, [log([1, 2], '2012-06-01T20:00:00Z')], null, '2026-10-28')).toEqual({ state: 'lastChance', seasons: [3] });
+  });
 });
 
 describe('tv progress — airing seasons and seasons not out yet', () => {

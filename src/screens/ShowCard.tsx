@@ -762,12 +762,11 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
         <div className="sheet-wrap">
           <button className="sheet-scrim" aria-label="Close" onClick={() => setWhatNow(false)} />
           <div className="sheet" role="dialog" aria-label="What now?">
-            <div className="stack-sm"><strong className="sheet-title">What now?</strong><span className="muted small">There are seasons you haven’t watched.</span></div>
+            <div className="stack-sm"><strong className="sheet-title">What now?</strong><span className="muted small">There are seasons you haven’t watched yet.</span></div>
             <div className="choice-buttons">
-              <button className="choice primary" onClick={() => { setWhatNow(false); guard(async () => { await startWatching(item, seasons.filter((x) => !coveredOrSeen(x.n) && !!x.air_date && x.air_date <= today).map((x) => x.n)); })(); }}><strong>Keep watching</strong><span>Watching › In progress</span></button>
-              <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await moveToBacklog(item, seasons.filter((x) => !coveredOrSeen(x.n) && !!x.air_date && x.air_date <= today).map((x) => x.n), topPos); })(); }}><strong>Continue later</strong><span>Put the rest in Backlog</span></button>
-              <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await dropShow(item); })(); }}><strong>Drop it</strong><span>Hide it from every list</span></button>
-              <button className="choice ghost" onClick={() => setWhatNow(false)}>Decide later</button>
+              {/* Later: it stays in Watched; the seasons left show up by themselves in Last chance / New season out */}
+              <button className="choice primary" onClick={() => setWhatNow(false)}><strong>Later</strong><span>{isEnded(t) ? 'The rest waits in Watching › Last chance' : 'The rest waits in Watching › New season out'}</span></button>
+              <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await startWatching(item, seasons.filter((x) => !coveredOrSeen(x.n) && !!x.air_date && x.air_date <= today).map((x) => x.n)); })(); }}><strong>Watch them now</strong><span>Watching › In progress, from the next season</span></button>
             </div>
           </div>
         </div>
