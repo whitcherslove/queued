@@ -188,7 +188,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   if (!item || !t) return <div className="card-screen"><div className="card-loading">{error || 'Loading…'}</div></div>;
 
   const changed = async () => { await reload(); onChanged(); };
-  const guard = (fn: () => Promise<void>) => async () => { try { setError(''); await fn(); await changed(); } catch { setError('Something went wrong. Try again.'); } };
+  const guard = (fn: () => Promise<void>) => async () => { try { setError(''); await fn(); await changed(); } catch (e) { const m = (e as { message?: string } | null)?.message; setError('Something went wrong. Try again.' + (m ? ' (' + m + ')' : '')); } };
 
   // Ratings only change your latest viewing. Viewings are created by Watched / Watched before / Drop, deleted only in Viewings.
   const pickTier = (id: string) => { if (!take) return; const l = take, v = l.tier === id ? null : id; optimistic(() => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, tier: v } : x))), () => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, tier: l.tier } : x))), () => updateLog(l.id, { tier: v })); };

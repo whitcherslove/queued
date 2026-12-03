@@ -193,7 +193,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const today = todayIso();
 
   const changed = async () => { await reload(); onChanged(); };
-  const guard = (fn: () => Promise<void>) => async () => { try { setError(''); await fn(); await changed(); } catch { setError('Something went wrong. Try again.'); } };
+  const guard = (fn: () => Promise<void>) => async () => { try { setError(''); await fn(); await changed(); } catch (e) { const m = (e as { message?: string } | null)?.message; setError('Something went wrong. Try again.' + (m ? ' (' + m + ')' : '')); } };
 
   // taps queue up and each one works from the latest marks — quick taps on several seasons can't miss each other
   settleNow.current = () => {
@@ -734,8 +734,14 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
         onSave={(at, tier, sc) => { setPastStep(''); guard(async () => {
           const list = pastSeasons ?? seasons.map((x) => x.n);
           await insertLog(item.id, { ...logScope(pastSeasons), watched_at: at, tier, score: sc, rewatch: false } as Partial<ItemLog>);
-          const toMark = eps.filter((e) => list.includes(e.season)).flatMap((e) => e.episodes.filter((x) => x.air_date && x.air_date <= today).map((x) => ({ season: e.season, episode: x.n })));
-          await addMarksAt(item.id, toMark, at);
+          // each season counts as finished when its last episode aired (no later than the date you gave); "finished just now" → that date
+          for (const e of eps.filter((x) => list.includes(x.season))) {
+            const out = e.episodes.filter((x) => x.air_date && x.air_date <= today);
+            if (!out.length) continue;
+            const last = out.map((x) => x.air_date!).sort().pop()!;
+            const when = pastMode === 'now' || last + 'T12:00:00Z' > at ? at : last + 'T12:00:00Z';
+            await addMarksAt(item.id, out.map((x) => ({ season: e.season, episode: x.n })), when);
+          }
           for (const n of list) if (tier && !ratings.some((r) => r.season === n && sameRun(r.run_key, FIRST_RUN))) await saveSeasonRating(item.id, n, { tier, score: sc }, FIRST_RUN);
           // it's in Watched now; then ask what's next unless the show is simply done
           if (item.status !== 'dropped') await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, plan_seasons: null, plan_from: null, plan_to: null });

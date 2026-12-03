@@ -837,7 +837,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
       {menu && (() => {
         const { item, log } = menu; const t = item.title; const isBack = item.status === 'backlog';
         const close = () => setMenu(null);
-        const run = (fn: () => Promise<void>) => async () => { try { await fn(); } catch { setError('Something went wrong. Try again.'); } close(); refresh(); };
+        const run = (fn: () => Promise<void>) => async () => { try { await fn(); } catch (e) { const m = (e as { message?: string } | null)?.message; setError('Something went wrong. Try again.' + (m ? ' (' + m + ')' : '')); } close(); refresh(); };
         const itemLogs = logs.filter((l) => l.library.id === item.id);
         return (
           <div className="sheet-wrap">
