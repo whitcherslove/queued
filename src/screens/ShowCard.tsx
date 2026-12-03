@@ -742,9 +742,16 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
             const when = pastMode === 'now' || last + 'T12:00:00Z' > at ? at : last + 'T12:00:00Z';
             await addMarksAt(item.id, out.map((x) => ({ season: e.season, episode: x.n })), when);
           }
-          for (const n of list) if (tier && !ratings.some((r) => r.season === n && sameRun(r.run_key, FIRST_RUN))) await saveSeasonRating(item.id, n, { tier, score: sc }, FIRST_RUN);
-          // it's in Watched now; then ask what's next unless the show is simply done
-          if (item.status !== 'dropped') await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, plan_seasons: null, plan_from: null, plan_to: null });
+          // the rating is for the show as a whole (My take); seasons are rated one by one afterwards
+          const latest = !logs.some((l) => l.watched_at > at);
+          if (item.status !== 'dropped') await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, plan_seasons: null, plan_from: null, plan_to: null, ...(latest && (tier || sc != null) ? { tier, score: sc } : {}) } as never);
+          // …then straight to rating the first season
+          const first = [...list].sort((a, b) => a - b)[0];
+          if (first != null) {
+            setSeasonsOpen(true); setOpenS((o) => ({ ...o, [first]: true })); setRateFocus(first);
+            window.setTimeout(() => document.getElementById('season-rate-' + first)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+            window.setTimeout(() => setRateFocus(null), 3000);
+          }
           const nowCovered = new Set([...coveredSet, ...list]);
           if (seasons.some((x) => !nowCovered.has(x.n))) setWhatNow(true);
         })(); }} />}
@@ -790,6 +797,7 @@ function PastSheet({ t, seasons, eps, scale, now, onCancel, onSave }: { t: Retur
         <div className="stack-sm"><strong className="sheet-title">{scopeLabel(seasons, t).split(' · ')[0]}</strong><span className="muted small">{t.title} · watched before you started tracking</span></div>
         <div className="score-row"><label htmlFor="past-day" className="strong">Finished on</label><DateField id="past-day" label="Finished on" value={day} onChange={(d) => { touched.current = true; setDay(d); }} /></div>
         <span className="muted small">Don’t remember? Keep the date the season finished airing — it sorts the entry into the right place in Watched.</span>
+        <span className="muted small">Your rating of the show as a whole — you’ll rate the seasons next.</span>
         <RatingTiles value={tier} onPick={setTier} />
         <ScoreStepper size="sm" label="Score" value={score} scale={scale} onChange={setScore} />
         <div className="row nowrap"><button className="btn grow" onClick={onCancel}>Cancel</button><button className="btn primary grow" onClick={() => onSave(new Date(day + 'T20:00:00').toISOString(), tier, score)}>Add to Watched</button></div>
