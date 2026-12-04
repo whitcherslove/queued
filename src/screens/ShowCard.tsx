@@ -767,6 +767,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
               {/* Later: it stays in Watched; the seasons left show up by themselves in Last chance / New season out */}
               <button className="choice primary" onClick={() => setWhatNow(false)}><strong>Later</strong><span>{isEnded(t) ? 'The rest waits in Watching › Last chance' : 'The rest waits in Watching › New season out'}</span></button>
               <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await startWatching(item, seasons.filter((x) => !coveredOrSeen(x.n) && !!x.air_date && x.air_date <= today).map((x) => x.n)); })(); }}><strong>Watch them now</strong><span>Watching › In progress, from the next season</span></button>
+              <button className="choice" onClick={() => { setWhatNow(false); guard(async () => { await dropShow(item); })(); }}><strong>Drop it</strong><span>Not for me — no reminders; what you watched stays in your journal</span></button>
             </div>
           </div>
         </div>
