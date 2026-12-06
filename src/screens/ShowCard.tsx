@@ -449,7 +449,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                 </div>
               ) : (canStart || canPin) && (
                 <div className="state-actions">
-                  {canStart && <button className="btn primary" onClick={() => act(() => startWatching(item, stSeasons))}>{Ico.play}Start watching</button>}
+                  {canStart && <button className="btn primary" onClick={() => act(() => startWatching(item, (() => { const f = (stSeasons ?? []).filter((n) => { const a = seasons.find((x) => x.n === n)?.air_date; return !!a && a <= today; }); return f.length ? f : null; })()))}>{Ico.play}Start watching</button>}
                   {canPin && <button className={'btn' + (item.up_next ? ' pin-on' : '')} aria-pressed={item.up_next} onClick={toggleNext}>{Ico.pin}{item.up_next ? 'Up next ✓' : 'Up next'}</button>}
                 </div>
               )}
@@ -724,6 +724,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
       {scopeFor && <ScopeSheet t={t} title={scopeFor === 'plan' ? 'What are you watching?' : scopeFor === 'rewatch' ? 'Rewatch which seasons?' : 'Watch more seasons'}
         confirm={scopeFor === 'plan' ? 'Save' : 'Add to Backlog'}
         initial={scopeFor === 'plan' ? plan : scopeFor === 'more' ? seasons.filter((x) => x.n > maxLogged).map((x) => x.n) : null}
+        upcoming={(scopeFor === 'plan' && item.status === 'backlog') || scopeFor === 'more'}
         onCancel={() => setScopeFor('')} onDone={doneScope} />}
       {scopeLog && <ScopeSheet t={t} title="What does this entry cover?" confirm="Save" initial={logSeasons(scopeLog)}
         onCancel={() => setScopeLog(null)} onDone={(list) => { const l = scopeLog; setScopeLog(null); guard(async () => { await updateLog(l.id, logScope(list) as Partial<ItemLog>); })(); }} />}

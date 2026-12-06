@@ -1584,3 +1584,5 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .sort-menu button.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 700; }
 .sort-note { padding: 6px 12px 4px; }
 .fot-rated { white-space: nowrap; margin-right: 2px; }
+.season-chip.later.pickable { opacity: .75; cursor: pointer; }
+.season-chip.later.pickable.on { opacity: 1; }

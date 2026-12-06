@@ -6,7 +6,7 @@ import { localDay, needsRefresh, topPosition, merged, dateParts, matchLibrary, m
 import { bookRefFromLink, ensureBook, searchBooks, ensureGame, gameIdBySlug, gameImages, searchGames, addToBacklog, deleteLog, ensureTitle, ensureTitleByImdb, loadEpisodes, loadLibrary, loadLogs, loadMarks, loadShowTitles, refreshEpisodes, removeFromLibrary, resetLogOrder, saveLibraryOrder, saveLogOrder, searchTitles, setUpNext, updateItem } from '../lib/remote';
 import ShowCard, { prefetchShowCard } from './ShowCard';
 import ScopeSheet from '../components/ScopeSheet';
-import { epLabel, epRuntime, isEnded, logSeasons, planOf, progress, scopeLabel, seasonAir, seasonsName, showState, todayIso, type ShowState } from '../lib/tv';
+import { epLabel, epRuntime, isEnded, logSeasons, planOf, progress, scopeLabel, seasonAir, seasonsName, seasonsOf, showState, todayIso, type ShowState } from '../lib/tv';
 import { bringBack, dropShow, moveToBacklog, startWatching } from '../lib/tvActions';
 import MovieCard from './MovieCard';
 import ScoreRing from '../components/ScoreRing';
@@ -103,6 +103,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   const [tab, setTab] = useState<Tab>(cached?.tab ?? firstTab);
   const [tvEps, setTvEps] = useState<SeasonEps[]>(cached?.eps ?? []);
   const [tvMarks, setTvMarks] = useState<Mark[]>(cached?.marks ?? []);
+  const [scopeWatch, setScopeWatch] = useState<Title | null>(null);
   const [scopeAdd, setScopeAdd] = useState<Title | null>(null);
   const [addChoice, setAddChoice] = useState<Title | null>(null);
   const [gameAdd, setGameAdd] = useState<Title | null>(null);
@@ -895,7 +896,9 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
             <div className="choice-buttons">
               <button className="choice primary" onClick={async () => { const t = addChoice; setAddChoice(null); if (isTv) { setScopeAdd(t); return; } try { await addToBacklog(t.id, 'movies', topPosition(items)); await refresh(); } catch { setError('Couldn’t add “' + t.title + '”.'); } }}>
                 <strong>Add to Backlog</strong><span>{isTv ? 'Then pick the seasons you’ll watch' : 'Goes to the top of your Backlog'}</span></button>
-              {!(addChoice.release_date && addChoice.release_date > today) && <button className="choice" onClick={async () => { const t = addChoice; setAddChoice(null);
+              {isTv && seasonsOf(addChoice).some((x) => !!x.air_date && x.air_date <= today) && <button className="choice" onClick={() => { const t = addChoice; setAddChoice(null); setScopeWatch(t); }}>
+                <strong>Start watching</strong><span>Pick the seasons that are out — straight to Watching</span></button>}
+              {(isTv ? seasonsOf(addChoice).some((x) => !!x.air_date && x.air_date <= today) : !(addChoice.release_date && addChoice.release_date > today)) && <button className="choice" onClick={async () => { const t = addChoice; setAddChoice(null);
                 try { const id = await addToBacklog(t.id, section, topPosition(items), isTv ? { run_started_at: new Date().toISOString() } : {}); await refresh(); setQ(''); setCardSeq([id]); setCardTake(false); setCardEnter(null); setCardPast(true); setCardId(id); }
                 catch { setError('Couldn’t add “' + t.title + '”.'); } }}>
                 <strong>I’ve seen it</strong><span>{isTv ? 'Add a past viewing: seasons, date, rating' : 'Add a past viewing: date and rating'}</span></button>}
@@ -933,7 +936,14 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
           if (mode === 'past') { setCardSeq([id]); setCardTake(false); setCardEnter(null); setCardPast(true); setCardId(id); }
         } catch { setError('Couldn’t add “' + t.title + '”.'); }
       }} />}
-      {scopeAdd && <ScopeSheet t={scopeAdd} title="What will you watch?" confirm="Add to Backlog" onCancel={() => setScopeAdd(null)}
+      {scopeWatch && <ScopeSheet t={scopeWatch} title="What are you watching?" confirm="Start watching" onCancel={() => setScopeWatch(null)}
+        onDone={async (list) => { const t = scopeWatch; setScopeWatch(null); try {
+          const now = new Date().toISOString();
+          const id = await addToBacklog(t.id, 'tv', topPosition(items), { plan_seasons: list, plan_from: list ? list[0] : null, plan_to: list ? list[list.length - 1] : null, run_started_at: now });
+          await updateItem(id, { status: 'playing', started_on: now.slice(0, 10), up_next: false } as never);   // a status change, so it's posted as "started watching"
+          await refresh(); setQ(''); setNotice('Watching ' + t.title + '.');
+        } catch { setError('Couldn’t add “' + t.title + '”.'); } }} />}
+      {scopeAdd && <ScopeSheet t={scopeAdd} title="What will you watch?" confirm="Add to Backlog" upcoming onCancel={() => setScopeAdd(null)}
         onDone={async (list) => { const t = scopeAdd; setScopeAdd(null); try { await addToBacklog(t.id, 'tv', topPosition(items), { plan_seasons: list, plan_from: list ? list[0] : null, plan_to: list ? list[list.length - 1] : null, run_started_at: new Date().toISOString() }); refreshEpisodes([t.source_id]); await refresh(); } catch { setError('Couldn’t add “' + t.title + '”.'); } }} />}
       {cardId && isTv && <ShowCard key={cardId} openPast={cardPast} itemId={cardId} openTake={cardTake} enterFrom={cardEnter} settings={settings} topPos={topPosition(items)}
         initial={items.find((i) => i.id === cardId) ?? logs.find((l) => l.library.id === cardId)?.library ?? null}
