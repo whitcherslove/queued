@@ -303,6 +303,10 @@ export async function loadEverything(): Promise<Everything> {
   return { items, logs };
 }
 /** Dates of watched episodes since a day (for stats: episodes and the activity calendar). */
+/** Every episode you've marked since a date, with its length in minutes (each episode's own; see my_mark_minutes). */
+export async function loadMarkMinutes(since: string): Promise<{ watched_at: string; minutes: number }[]> {
+  return allPages<{ watched_at: string; minutes: number }>((a, b) => supabase.rpc('my_mark_minutes', { since }).range(a, b) as never);
+}
 export async function loadMarkDates(since: string): Promise<string[]> {
   const rows = await allPages<{ watched_at: string }>((a, b) => supabase.from('episode_marks').select('watched_at').gte('watched_at', since).order('watched_at').range(a, b) as never);
   return rows.map((r) => r.watched_at);

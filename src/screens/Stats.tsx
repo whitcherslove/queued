@@ -2,7 +2,7 @@ import { notify } from '../lib/dialog';
 import { useEffect, useMemo, useState } from 'react';
 import type { LibItem, LogRow } from '../lib/types';
 import type { Settings } from '../lib/theme';
-import { loadEverything, loadMarkDates } from '../lib/remote';
+import { loadEverything, loadMarkDates, loadMarkMinutes } from '../lib/remote';
 import { byFinish, cardLogs, merged } from '../lib/logic';
 import { logSeasons, seasonsName } from '../lib/tv';
 import { TIERS } from '../lib/scores';
@@ -34,6 +34,7 @@ export default function Stats({ onBack, onMenu, settings }: { onBack?: () => voi
   const [items, setItems] = useState<LibItem[]>([]);
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [marks, setMarks] = useState<string[]>([]);
+  const [markMin, setMarkMin] = useState<{ watched_at: string; minutes: number }[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState<number | null>(new Date().getFullYear());
   const [month, setMonth] = useState<number | null>(null);
@@ -57,7 +58,9 @@ export default function Stats({ onBack, onMenu, settings }: { onBack?: () => voi
         const its = all.items.map((i) => ({ ...i, title: merged(i.title, i.overrides) }));
         const byId = new Map(its.map((i) => [i.id, i]));
         setItems(its); setLogs(all.logs.filter((l) => !l.dropped).map((l) => ({ ...l, library: byId.get(l.library_id) ?? l.library })));
-        setMarks(await loadMarkDates('2000-01-01T00:00:00Z'));
+        // episodes with their own lengths; if that isn't available (database not updated yet), the dates alone and ~40 min each
+        try { const mm = await loadMarkMinutes('2000-01-01T00:00:00Z'); setMarkMin(mm); setMarks(mm.map((m) => m.watched_at)); }
+        catch { setMarks(await loadMarkDates('2000-01-01T00:00:00Z')); }
       } finally { setLoading(false); }
     })();
   }, []);
@@ -82,9 +85,9 @@ export default function Stats({ onBack, onMenu, settings }: { onBack?: () => voi
       else if (GAMES.includes(l.library.section)) h.games += d.ttb?.main ?? 0;
       else if (l.library.section === 'books') h.books += ((d.pages ?? 300) * 1.5) / 60;
     });
-    h.tv = (episodes * 40) / 60;
+    h.tv = markMin ? markMin.filter((m) => inPeriod(m.watched_at)).reduce((a, m) => a + m.minutes, 0) / 60 : (episodes * 40) / 60;
     return h;
-  }, [period, episodes]);
+  }, [period, episodes, markMin]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalHours = Math.round(hours.movies + hours.tv + hours.games + hours.books);
   const tierCounts = TIERS.filter((t) => t.id !== 'dropped').map((t) => ({ ...t, n: period.filter((l) => l.tier === t.id).length }));
   const tierTotal = tierCounts.reduce((s, t) => s + t.n, 0);
@@ -196,7 +199,7 @@ export default function Stats({ onBack, onMenu, settings }: { onBack?: () => voi
             <div className="adm-grid">
               {[['Movies', hours.movies], ['TV Shows', hours.tv], ['Games', hours.games], ['Books', hours.books]].map(([l, v]) => <div key={l as string} className="adm-stat"><span className="adm-num">~{Math.round(v as number)} h</span><span className="muted tiny">{l}{l === 'TV Shows' ? ` · ${episodes} episodes` : ''}</span></div>)}
             </div>
-            <span className="muted tiny">Estimates: films by runtime, episodes ~40 min, games by HowLongToBeat, books ~1.5 min a page.</span>
+            <span className="muted tiny">Estimates: films by runtime, {markMin ? 'episodes by their own length' : 'episodes ~40 min'}, games by HowLongToBeat, books ~1.5 min a page.</span>
           </section>
 
           {(genreScores.length > 0 || platforms.length > 0 || decades.length > 0) && <section className="panel"><div className="panel-head"><span>Taste</span></div>
