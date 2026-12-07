@@ -176,7 +176,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
   const booksNow = games.filter((g) => g.section === 'books');
   /** "4 of 10 left · ~3 h" for a show, "~15 h of 33 h left" for a game, "308 pages left · ~7 h" for a book */
   const extraOf = (it: LibItem, p: ReturnType<typeof progress> | null) => {
-    if (p) { const left = Math.max(0, p.aired - p.seen); const hrs = left * (it.title.runtime ?? 30) / 60; return left ? left + (left === 1 ? ' episode left' : ' episodes left') + (hrs >= 1 ? ' · ~' + Math.round(hrs) + ' h' : '') : 'All aired episodes watched'; }
+    if (p) { const left = Math.max(0, p.aired - p.seen); const hrs = p.leftMin / 60; /* each episode's own length */ return left ? left + (left === 1 ? ' episode left' : ' episodes left') + (hrs >= 1 ? ' · ~' + Math.round(hrs) + ' h' : '') : 'All aired episodes watched'; }
     const g = it as LibItem & { progress?: number | null; format?: string | null; position_at?: number | null };
     const d = it.title.data as { ttb?: { main?: number | null }; pages?: number | null; audio_min?: number | null } | null;
     if (it.section === 'books') {

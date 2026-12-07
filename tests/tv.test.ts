@@ -130,3 +130,13 @@ describe('tv progress — airing seasons and seasons not out yet', () => {
     expect(p.complete).toBe(true); expect(p.pct).toBe(100);
   });
 });
+
+describe('time left', () => {
+  it('8 one-hour episodes, 1 watched → 7 h left (each episode’s own length; unknown ones → the usual length)', () => {
+    const t = show('Ended', [[1, '2020-01-01', 8]]);
+    const s1: SeasonEps = { title_id: 't', season: 1, name: null, air_date: '2020-01-01',
+      episodes: Array.from({ length: 8 }, (_, i) => ({ n: i + 1, name: 'Ep', air_date: '2020-01-0' + (i + 1), runtime: i === 7 ? null : 60 })) } as never;
+    const p = progress({ status: 'playing', plan_seasons: null, plan_from: null, plan_to: null } as never, t, [s1], [mark(1, 1)], '2026-10-28');
+    expect(p.leftMin).toBe(420);
+  });
+});

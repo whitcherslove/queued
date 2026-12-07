@@ -95,6 +95,8 @@ export interface Progress {
   aired: number; seen: number; total: number; pct: number;
   nextEp: EpRef | null; nextFuture: EpRef | null; lastSeen: string | null;
   complete: boolean; caughtUp: boolean; anySeen: boolean;
+  /** minutes of the aired episodes still to watch (each episode's own length; unknown ones → the show's usual length) */
+  leftMin: number;
   /** started seasons fully out and watched */ doneSeasons: number[];
   /** all that's out is watched, and the next episode is more than two weeks away (or has no date) */ onBreak: boolean;
 }
@@ -120,6 +122,7 @@ export function progress(item: Pick<LibItem, 'plan_from' | 'plan_to' | 'plan_sea
   let aired = 0, seen = 0, total = 0, nextEp: EpRef | null = null, nextFuture: EpRef | null = null, lastSeen: string | null = null;
   const known = new Set(eps.map((e) => e.season));
   const started: number[] = [], done: number[] = [];
+  const runs: number[] = [], leftRuns: (number | null)[] = [];
   let laterFirst: EpRef | null = null;   // the first episode of a season that hasn't started yet
   scope.forEach((sn) => {
     const list = eps.find((e) => e.season === sn)?.episodes ?? [];
@@ -135,10 +138,11 @@ export function progress(item: Pick<LibItem, 'plan_from' | 'plan_to' | 'plan_sea
       total++;
       const es = e.s ?? sn;   // a special placed in this season keeps its own season 0
       const ref = { season: es, episode: e.n, name: e.name, air_date: e.air_date, runtime: e.runtime ?? null };
+      if (e.runtime) runs.push(e.runtime);
       if (!!e.air_date && e.air_date <= today) {
         aired++;
         if (seenSet.has(es + ':' + e.n)) seen++;
-        else { allSeen = false; if (!nextEp) nextEp = ref; }
+        else { allSeen = false; if (!nextEp) nextEp = ref; leftRuns.push(e.runtime ?? null); }
       } else { allOut = false; if (!nextFuture) nextFuture = ref; }
     });
     if (allOut && allSeen) done.push(sn);
@@ -151,7 +155,10 @@ export function progress(item: Pick<LibItem, 'plan_from' | 'plan_to' | 'plan_sea
   const soon = !!nf && !!nf.air_date && nf.air_date <= plusDays(today, SOON_DAYS);
   // done "for now": every started season is fully out and watched, and nothing in the plan airs within two weeks
   const complete = allKnown && started.length > 0 && done.length === started.length && planEndsInPast && !soon;
-  return { aired, seen, total, pct: total ? Math.round((seen / total) * 100) : 0, nextEp, nextFuture, lastSeen, complete,
+  // an episode without a length counts as the show's usual one: the middle of the known lengths, else TMDB's, else 45 min
+  const usual = runs.length ? [...runs].sort((a, b) => a - b)[Math.floor(runs.length / 2)] : (t.runtime || 45);
+  const leftMin = leftRuns.reduce<number>((a, r) => a + (r ?? usual), 0);
+  return { leftMin, aired, seen, total, pct: total ? Math.round((seen / total) * 100) : 0, nextEp, nextFuture, lastSeen, complete,
     caughtUp: aired > 0 && seen === aired && !complete, anySeen: seen > 0, doneSeasons: done, onBreak: !nextEp && !complete && !soon };
 }
 
