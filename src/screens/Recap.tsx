@@ -380,7 +380,14 @@ async function drawCard(r: R, profile: Profile, shape: 'story' | 'square'): Prom
   const best = KINDS.map((k) => (r.best[k] ? { k, p: r.best[k]!.winner } : null)).filter((x): x is { k: Kind; p: Pick } => !!x);
   // only the "of the year" winners; random 10s don't belong next to them. No winners at all → your 10s instead
   const posters: { cap: string; p: Pick }[] = (best.length ? best.map((b) => ({ cap: KIND[b.k].best + ' of ' + r.year, p: b.p })) : r.tens.map((p) => ({ cap: '10 out of 10', p }))).slice(0, story ? 4 : 3);
-  const [av, ...imgs] = await Promise.all([loadImg(profile.avatar_url), ...posters.map((x) => loadImg(x.p.item.title.poster_url))]);
+  // second row (story only): the best you finished this year from any year — where that's a different title
+  const posters2: { cap: string; p: Pick }[] = !story ? [] : KINDS.map((k) => {
+    const w = r.bestAll[k]?.top[0];
+    if (!w || (r.best[k] && r.best[k]!.winner.item.title_id === w.item.title_id)) return null;
+    return { cap: KIND[k].best, p: w };
+  }).filter((x): x is { cap: string; p: Pick } => !!x).slice(0, 4);
+  const [av, ...imgs] = await Promise.all([loadImg(profile.avatar_url), ...[...posters, ...posters2].map((x) => loadImg(x.p.item.title.poster_url))]);
+  const imgs2 = imgs.splice(posters.length);
 
   let y = story ? 110 : 70;
   // who
@@ -408,19 +415,27 @@ async function drawCard(r: R, profile: Profile, shape: 'story' | 'square'): Prom
   });
   y += Math.ceil(cells.length / per) * rowH + (story ? 30 : 10);
 
-  // posters
-  if (posters.length) {
-    const cols = story ? Math.max(3, posters.length) : 3, gap = story ? (cols === 3 ? 34 : 24) : 34, pw = story ? (inner - gap * (cols - 1)) / cols : 200, ph = pw * 1.5;
-    posters.forEach((x, k) => {
+  // posters: one row, or two on a story (new in the year / any year)
+  const two = posters2.length > 0;
+  const row = (list: { cap: string; p: Pick }[], pics: (HTMLImageElement | null)[], header: string | null) => {
+    if (header) { font(700, 24); g.fillStyle = '#FFD98A'; g.fillText(header, pad, y); y += 40; }
+    const cols = story ? Math.max(3, list.length) : 3, gap = story ? (cols === 3 ? 34 : 24) : 34;
+    const pw = story ? Math.min((inner - gap * (cols - 1)) / cols, two ? 170 : 999) : 200, ph = pw * 1.5;
+    list.forEach((x, k) => {
       const px = pad + k * (pw + gap);
-      font(600, story ? 22 : 20); g.fillStyle = soft; g.fillText(fit(g, x.cap.toUpperCase(), pw), px, y);
-      cover(g, imgs[k] ?? null, px, y + 16, pw, ph);
-      if (!imgs[k]) { font(600, 24); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw - 24), px + 12, y + 16 + ph / 2); }
+      font(600, story ? 21 : 20); g.fillStyle = soft; g.fillText(fit(g, x.cap.toUpperCase(), pw), px, y);
+      cover(g, pics[k] ?? null, px, y + 14, pw, ph);
+      if (!pics[k]) { font(600, 24); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw - 24), px + 12, y + 14 + ph / 2); }
       const t = TIERS.find((tt) => tt.id === x.p.tier);
-      if (t) { font(700, 20); const tw = g.measureText(t.label).width + 24; g.fillStyle = t.color; g.beginPath(); g.roundRect(px + 10, y + 16 + ph - 46, tw, 34, 17); g.fill(); g.fillStyle = '#121214'; g.fillText(t.label, px + 22, y + 16 + ph - 22); }
-      font(600, story ? 26 : 22); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw), px, y + 16 + ph + 36);
+      if (t) { font(700, 19); const tw = g.measureText(t.label).width + 22; g.fillStyle = t.color; g.beginPath(); g.roundRect(px + 9, y + 14 + ph - 44, tw, 32, 16); g.fill(); g.fillStyle = '#121214'; g.fillText(t.label, px + 20, y + 14 + ph - 21); }
+      font(600, story ? 25 : 22); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw), px, y + 14 + ph + 34);
     });
-    y += 16 + ph + 36 + (story ? (cols === 3 ? 80 : 100) : 0);
+    y += 14 + ph + 34;
+  };
+  if (posters.length) {
+    row(posters, imgs, two ? 'NEW IN ' + r.year : null);
+    if (two) { y += 56; row(posters2, imgs2, 'ANY YEAR · FINISHED IN ' + r.year); }
+    y += story ? (two ? 70 : 80) : 0;
   }
 
   // records (story only — the square has no room)
