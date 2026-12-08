@@ -73,6 +73,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   const takePress = usePress(), aiPress = usePress(), seasonsPress = usePress(), statusPress = usePress(), collPress = usePress();
   const [confirmDrop, setConfirmDrop] = useState(false);
   const [justWatched, setJustWatched] = useState(false);
+  const firstMade = useRef<Promise<ItemLog> | null>(null);   // the entry a first rating is making right now
   const [collOpen, setCollOpen] = useState(false);
   const [ownedGames, setOwnedGames] = useState<Record<string, Owned>>({});
   const [franOpen, setFranOpen] = useState(false);
@@ -360,17 +361,27 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   /** "Watched": logs the viewing with today's date (it shows up in Watched) and opens My take to rate it */
   const watchedIt = guard(async () => {
     // a rewatch starts from what you thought last time — adjust it if your opinion changed
-    await insertLog(item.id, { watched_at: new Date().toISOString(), tier: item.rewatch ? last?.tier ?? null : null, score: item.rewatch ? last?.score ?? null : null, rewatch: !!item.rewatch, ...(game ? { platform: gItem.platform ?? null, coop: !!gItem.coop, coop_with: (gItem as { coop_with?: string[] | null }).coop_with ?? null } : {}), ...(book ? { format: bItem.format ?? null } : {}) } as never);
+    const made = await insertLog(item.id, { watched_at: new Date().toISOString(), tier: item.rewatch ? last?.tier ?? null : null, score: item.rewatch ? last?.score ?? null : null, rewatch: !!item.rewatch, ...(game ? { platform: gItem.platform ?? null, coop: !!gItem.coop, coop_with: (gItem as { coop_with?: string[] | null }).coop_with ?? null } : {}), ...(book ? { format: bItem.format ?? null } : {}) } as never);
     await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, ...(game || book ? { progress: 100 } : {}) } as never);   // finished = 100%
+    // show the new entry at once: rating it must change THIS entry, not make another one while the card reloads
+    setLogs((ls) => [made, ...ls.filter((x) => x.id !== made.id)]); setItem({ ...item, status: 'done', up_next: false, rewatch: false } as never);
     setJustWatched(true); setTakeOpen(true);
     window.setTimeout(() => document.getElementById('my-take')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   });
   /** Rating a movie you haven't logged yet = "I watched it today" with that rating */
-  const rateFirst = (patch: { tier?: string; score?: number }) => guard(async () => {
-    await insertLog(item.id, { watched_at: new Date().toISOString(), tier: patch.tier ?? null, score: patch.score ?? null, rewatch: !!item.rewatch });
-    await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, ...(game || book ? { progress: 100 } : {}) } as never);   // finished = 100%
-    setJustWatched(true);
-  })();
+  // Rating before there's an entry makes ONE entry; quick taps that follow change that entry (never a second one)
+  const rateFirst = (patch: { tier?: string; score?: number }) => {
+    if (firstMade.current) { const p0 = firstMade.current; return guard(async () => { const made = await p0; await updateLog(made.id, patch as Partial<ItemLog>); })(); }
+    const p0 = insertLog(item.id, { watched_at: new Date().toISOString(), tier: patch.tier ?? null, score: patch.score ?? null, rewatch: !!item.rewatch,
+      ...(game ? { platform: gItem.platform ?? null, coop: !!gItem.coop, coop_with: (gItem as { coop_with?: string[] | null }).coop_with ?? null } : {}), ...(book ? { format: bItem.format ?? null } : {}) } as never);
+    firstMade.current = p0;
+    return guard(async () => {
+      const made = await p0;
+      await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, ...(game || book ? { progress: 100 } : {}) } as never);   // finished = 100%
+      setLogs((ls) => [made, ...ls.filter((x) => x.id !== made.id)]); setItem({ ...item, status: 'done', up_next: false, rewatch: false } as never);
+      setJustWatched(true);
+    })().finally(() => { window.setTimeout(() => { if (firstMade.current === p0) firstMade.current = null; }, 4000); });
+  };
   const markDidntFinish = guard(async () => { await insertLog(item.id, { dropped: true, tier: null, score: null, rewatch: !!item.rewatch, watched_at: new Date().toISOString(), ...(game ? { platform: gItem.platform ?? null, coop: !!gItem.coop, coop_with: (gItem as { coop_with?: string[] | null }).coop_with ?? null } : {}), ...(book ? { format: bItem.format ?? null } : {}) } as never); await updateItem(item.id, { status: 'done', up_next: false, rewatch: false }); });
   const toggleDidntFinish = () => { if (!last) return; const l = last, v = !l.dropped; optimistic(() => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, dropped: v } : x))), () => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, dropped: !v } : x))), () => updateLog(l.id, { dropped: v })); };
   const toggleNext = () => { const v = !item.up_next; optimistic(() => setItem({ ...item, up_next: v }), () => setItem({ ...item, up_next: !v }), () => updateItem(item.id, { up_next: v, position: backlogCount })); };

@@ -30,7 +30,7 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day
 const dayKey = (iso: string) => iso.slice(0, 10);
 
 /** Stats: pick a period, then Overview (numbers, charts, records), Journal (everything finished) or Games (the games journal). */
-export default function Stats({ onBack, onMenu, settings }: { onBack?: () => void; onMenu?: () => void; settings?: Settings }) {
+export default function Stats({ onBack, onMenu, settings, onRecap }: { onBack?: () => void; onMenu?: () => void; settings?: Settings; onRecap?: (year: number) => void }) {
   const [items, setItems] = useState<LibItem[]>([]);
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [marks, setMarks] = useState<string[]>([]);
@@ -172,6 +172,7 @@ export default function Stats({ onBack, onMenu, settings }: { onBack?: () => voi
         {loading ? <div className="card-wait"><span className="spinner" aria-hidden="true" /></div> : <>
 
         {tab === 'overview' && <>
+          {onRecap && year != null && month == null && (year < new Date().getFullYear() || new Date().getMonth() === 11) && <button className="recap-banner" onClick={() => onRecap(year)}><span className="rb-emoji">🎁</span><span className="grow"><b>{year} wrapped</b><span className="small">Your year as stories, with a card to share</span></span></button>}
           <section className="panel st-hero">
             <span className="muted small">{periodLabel}</span>
             <div className="st-big"><span><b>{period.length}</b> finished</span><span><b>~{totalHours}</b> h</span>{avg != null && <span><b>{shown(avg)}</b> avg /{scale}</span>}</div>

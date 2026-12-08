@@ -204,10 +204,12 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
   const applyMarks = (list: { season: number; episode: number }[], on: boolean) => { queue.current = queue.current.then(() => applyMarksNow(list, on)); return queue.current; };
   const applyMarksNow = (list: { season: number; episode: number }[], on: boolean) => guard(async () => {
     const marks = marksNow.current, item = itemNow.current!;
-    // a season is "done" when every aired episode of it is marked (during a rewatch: marked in this rewatch)
+    // a season is "done" when it has fully aired and every episode of it is marked (during a rewatch: marked in this rewatch);
+    // a season still airing is never "finished", however caught up you are
     const seasonDone = (n: number, ms: typeof marks) => {
-      const aired = (eps.find((e) => e.season === n)?.episodes ?? []).filter((e) => e.air_date && e.air_date <= today);
-      return aired.length > 0 && aired.every((e) => ms.some((m) => m.season === n && m.episode === e.n && (!rewatching || !inPlanSeason(n) || m.watched_at >= since)));
+      const all = eps.find((e) => e.season === n)?.episodes ?? [];
+      const aired = all.filter((e) => e.air_date && e.air_date <= today);
+      return aired.length > 0 && aired.length === all.length && aired.every((e) => ms.some((m) => m.season === n && m.episode === e.n && (!rewatching || !inPlanSeason(n) || m.watched_at >= since)));
     };
     const touched = [...new Set(list.map((x) => x.season))];
     const before = new Set(touched.filter((n) => seasonDone(n, marks)));
@@ -525,6 +527,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
             const inPlan = !plan || plan.includes(s.n);
             const open = !!openS[s.n];
             const allSeen = aired > 0 && seen === aired;
+            const finished = allSeen && upcoming === 0;   // a season still airing isn't "Finished", however caught up you are
             const lastAt = pastRun ? (firstCovers(s.n) ? firstLog?.watched_at ?? null : marks.filter((m) => m.season === s.n && inRun(m.watched_at, runs, selIdx)).map((m) => m.watched_at).sort().pop() ?? null)
               : marks.filter((m) => m.season === s.n && runSeen(m.season, m.episode)).map((m) => m.watched_at).sort().pop() ?? null;
             return (
@@ -533,8 +536,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                   <span className="stack-sm grow">
                     <span className="row nowrap"><strong>Season {s.n}</strong>{rt && <span className="pill" style={{ background: rt.color, color: '#17161A' }}>{rt.label}</span>}</span>
                     <span className="muted small">{seen}/{aired}{upcoming ? ' · ' + upcoming + ' upcoming' : ''}{s.air_date ? ' · ' + s.air_date.slice(0, 4) : ''}</span>
-                    {lastAt && (allSeen ? <span className="finished-pill"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Finished {longDate(lastAt)}</span> : <span className="small muted">Last watched {longDate(lastAt)}</span>)}
-                    {!allSeen && <span className="mini-bar season"><span style={{ width: (aired ? (seen / aired) * 100 : 0) + '%' }} /></span>}
+                    {lastAt && (finished ? <span className="finished-pill"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Finished {longDate(lastAt)}</span> : <span className="small muted">Last watched {longDate(lastAt)}</span>)}
+                    {!finished && <span className="mini-bar season"><span style={{ width: (list.length ? (seen / list.length) * 100 : 0) + '%' }} /></span>}
                   </span>
                   <ScoreRing value={rating?.score ?? null} scale={scale} size={32} fontSize={12} label={'Season ' + s.n + ' score'} />
                   <ChevBtn open={open} size={30} />

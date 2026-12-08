@@ -1,3 +1,4 @@
+import { recapYear } from '../lib/recap';
 import { steamHint, useSteamAll } from '../lib/steam';
 import { useWhenBack } from '../lib/useWhenBack';
 import { notify } from '../lib/dialog';
@@ -38,7 +39,7 @@ const SEC_COLOR: Record<string, string> = { movies: '#E8714A', tv: '#9A8CF0', co
 const SEC_LABEL: Record<string, string> = { movies: 'Movie', tv: 'Show', console: 'Console', pc: 'PC', retro: 'Retro', books: 'Book' };
 
 /** Home: what's going on now — continue, coming up, recently finished, up next — and a way into Stats. */
-export default function Home({ settings, onSettings, onMenu, onStats, onBack, onFriends }: { settings: Settings; onSettings?: (s: Settings) => void; onMenu: () => void; onStats: () => void; onBack?: () => void; onFriends?: () => void }) {
+export default function Home({ settings, onSettings, onMenu, onStats, onBack, onFriends, onRecap }: { settings: Settings; onSettings?: (s: Settings) => void; onMenu: () => void; onStats: () => void; onBack?: () => void; onFriends?: () => void; onRecap?: () => void }) {
   const [items, setItems] = useState<LibItem[]>(homeCache?.items ?? []);
   const [logs, setLogs] = useState<LogRow[]>(homeCache?.logs ?? []);
   const [eps, setEps] = useState<SeasonEps[]>(homeCache?.eps ?? []);
@@ -540,6 +541,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
       </header>
 
       <main className="content home">
+        {onRecap && recapYear() && <button className="recap-banner" onClick={onRecap}><span className="rb-emoji">🎁</span><span className="grow"><b>Your {recapYear()} is ready</b><span className="small">Tap to see your year in movies, shows, games and books</span></span></button>}
         {coopInv.length > 0 && <section className="panel coop-home">
           {coopInv.map((c) => (
             <div key={c.id} className="coop-home-row">

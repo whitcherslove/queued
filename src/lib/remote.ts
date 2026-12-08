@@ -307,6 +307,11 @@ export async function loadEverything(): Promise<Everything> {
 export async function loadMarkMinutes(since: string): Promise<{ watched_at: string; minutes: number }[]> {
   return allPages<{ watched_at: string; minutes: number }>((a, b) => supabase.rpc('my_mark_minutes', { since }).range(a, b) as never);
 }
+export interface MarkDetail { watched_at: string; minutes: number; library_id: string; season: number; episode: number }
+/** Your marked episodes in a period, with the show and each episode's length (year recap). */
+export async function loadMarksDetail(since: string, until: string): Promise<MarkDetail[]> {
+  return allPages<MarkDetail>((a, b) => supabase.rpc('my_marks_detail', { since, until }).range(a, b) as never);
+}
 export async function loadMarkDates(since: string): Promise<string[]> {
   const rows = await allPages<{ watched_at: string }>((a, b) => supabase.from('episode_marks').select('watched_at').gte('watched_at', since).order('watched_at').range(a, b) as never);
   return rows.map((r) => r.watched_at);
@@ -361,4 +366,12 @@ export async function pickTonight(wish: string, candidates: unknown[], liked: un
   if (error) throw await fnError(error);
   if (data?.error) throw new Error(data.error);
   return data;
+}
+
+/** Year recap: the AI's forecast for next year, or a friendly roast of this one. */
+export async function recapAi(kind: 'forecast' | 'roast', facts: unknown, lang: 'ru' | 'en'): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('ask', { body: { mode: 'recap', text: { kind, facts, lang } } });
+  if (error) throw await fnError(error);
+  if (data?.error) throw new Error(data.error);
+  return String(data?.text ?? '');
 }

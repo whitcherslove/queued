@@ -16,6 +16,8 @@ import { supabase } from '../lib/supabase';
 import Friends from './Friends';
 import { normNav } from '../lib/nav';
 import Stats from './Stats';
+import Recap from './Recap';
+import { recapYear } from '../lib/recap';
 import ProfileScreen from './ProfileScreen';
 import Avatar from '../components/Avatar';
 import Movies from './Movies';
@@ -66,7 +68,9 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
   const [admin, setAdmin] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   useEffect(() => { touchSeen(); amAdmin().then(setAdmin); }, []);
+  const [recap, setRecap] = useState<number | null>(null);
   const introEl = <>
+    {recap != null && <Recap year={recap} profile={profile} onClose={() => setRecap(null)} />}
     {intro === 'welcome' && <Welcome onDone={closeIntro} />}
     {intro === 'news' && <WhatsNew entries={unseen(profile.settings.seenVersion)} onClose={closeIntro} />}
     {newsOpen && <WhatsNew entries={allEntries()} onClose={() => setNewsOpen(false)} />}
@@ -143,7 +147,7 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
         ); })}
         {admin && <button className="drawer-item" onClick={() => { setDrawer(false); setAdminOpen(true); }}>Admin</button>}
         <button className="drawer-item" onClick={() => { setDrawer(false); setNewsOpen(true); }}>What’s new</button>
-        <span className="muted small drawer-foot">Queued · v4.30.21</span>
+        <span className="muted small drawer-foot">Queued · v4.31.1</span>
       </nav>
       <button className="drawer-scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />
     </div>
@@ -151,7 +155,7 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
 
   if (section === 'home') return (
     <div className="screen">
-      <Home settings={profile.settings} onSettings={onSettings} onFriends={() => go('friends')} onBack={SIDE('home') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} onStats={() => go('stats')} />
+      <Home settings={profile.settings} onSettings={onSettings} onFriends={() => go('friends')} onBack={SIDE('home') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} onStats={() => go('stats')} onRecap={recapYear() ? () => setRecap(recapYear()) : undefined} />
       {nav}{drawerEl}{introEl}
     </div>
   );
@@ -169,7 +173,7 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
   );
   if (section === 'stats') return (
     <div className="screen">
-      <Stats settings={profile.settings} onBack={SIDE('stats') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} />
+      <Stats settings={profile.settings} onRecap={(y) => setRecap(y)} onBack={SIDE('stats') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} />
       {nav}{drawerEl}{introEl}
     </div>
   );
