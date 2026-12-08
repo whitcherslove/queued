@@ -375,3 +375,19 @@ export async function recapAi(kind: 'forecast' | 'roast', facts: unknown, lang: 
   if (data?.error) throw new Error(data.error);
   return String(data?.text ?? '');
 }
+
+/** A picture as a blob the browser may draw on a canvas (passed through our server when the host has no CORS). */
+export async function imageBlob(url: string): Promise<Blob | null> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return null;
+  const base = (import.meta.env.VITE_SUPABASE_URL as string).replace(/\/$/, '');
+  const r = await fetch(base + '/functions/v1/title', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'image', url })
+  });
+  if (!r.ok) return null;
+  const b = await r.blob();
+  return b.type.startsWith('image/') ? b : null;
+}

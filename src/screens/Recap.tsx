@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibItem, LogRow } from '../lib/types';
 import type { Profile } from '../lib/profile';
-import { loadEverything, loadMarksDetail, recapAi, type MarkDetail } from '../lib/remote';
+import { imageBlob, loadEverything, loadMarksDetail, recapAi, type MarkDetail } from '../lib/remote';
 import { merged } from '../lib/logic';
 import { loadMySteam, steamConnected, useSteamAll } from '../lib/steam';
 import { TIERS } from '../lib/scores';
@@ -259,64 +259,102 @@ function ShareBlock({ r, profile }: { r: R; profile: Profile }) {
   );
 }
 
-const loadImg = (src: string | null) => new Promise<HTMLImageElement | null>((ok) => {
-  if (!src) return ok(null);
-  const im = new Image(); im.crossOrigin = 'anonymous';
-  im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src;
-  setTimeout(() => ok(null), 6000);
+/** A picture the canvas may draw: straight from the host if it allows it, otherwise through our server.
+ *  (The app's offline cache keeps posters in a form a canvas can't use, so the direct try asks for a fresh copy.) */
+const imgFrom = (src: string, cors: boolean) => new Promise<HTMLImageElement | null>((ok) => {
+  const im = new Image(); if (cors) im.crossOrigin = 'anonymous';
+  const t = window.setTimeout(() => ok(null), 8000);
+  im.onload = () => { window.clearTimeout(t); ok(im); }; im.onerror = () => { window.clearTimeout(t); ok(null); }; im.src = src;
 });
+const usable = (im: HTMLImageElement) => { try { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d')!; g.drawImage(im, 0, 0, 1, 1); g.getImageData(0, 0, 1, 1); return true; } catch { return false; } };
+async function loadImg(src: string | null): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+  const direct = await imgFrom(src + (src.includes('?') ? '&' : '?') + 'qcard=1', true);
+  if (direct && usable(direct)) return direct;
+  try { const b = await imageBlob(src); if (b) { const im = await imgFrom(URL.createObjectURL(b), false); if (im) return im; } } catch { /* no picture */ }
+  return null;
+}
+
+/** Cover-fit a picture into a box with rounded corners. */
+function cover(g: CanvasRenderingContext2D, im: HTMLImageElement | null, x: number, y: number, w: number, h: number, rad = 18) {
+  g.save(); g.beginPath(); g.roundRect(x, y, w, h, rad); g.clip();
+  g.fillStyle = '#2A2A30'; g.fillRect(x, y, w, h);
+  if (im) { const k = Math.max(w / im.width, h / im.height), iw = im.width * k, ih = im.height * k; g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); }
+  g.restore();
+}
+function fit(g: CanvasRenderingContext2D, t: string, max: number) { let s = t; while (s.length > 3 && g.measureText(s).width > max) s = s.slice(0, -2).trimEnd() + '…'; return s; }
 
 async function drawCard(r: R, profile: Profile, shape: 'story' | 'square'): Promise<Blob> {
-  const W = 1080, H = shape === 'story' ? 1920 : 1080;
+  const story = shape === 'story';
+  const W = 1080, H = story ? 1920 : 1080, pad = story ? 80 : 64, inner = W - pad * 2;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d')!;
   try { await document.fonts.ready; } catch { /* ignore */ }
   const grad = g.createLinearGradient(0, 0, W * 0.4, H);
   grad.addColorStop(0, '#2B1D5C'); grad.addColorStop(0.55, '#5A2A6B'); grad.addColorStop(1, '#121214');
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
-  const pad = 80; let y = shape === 'story' ? 150 : 90;
-  const text = (t: string, size: number, color = '#F2EFE8', font = 'Onest', weight = 600, x = pad) => { g.font = `${weight} ${size}px '${font}', sans-serif`; g.fillStyle = color; g.fillText(t, x, y); };
+  const font = (w: number, size: number, fam = 'Onest') => { g.font = `${w} ${size}px '${fam}', sans-serif`; };
+  const ink = '#F2EFE8', soft = '#C9C2D8';
+
+  // what goes on it
+  const best = KINDS.map((k) => (r.best[k] ? { k, p: r.best[k]!.winner } : null)).filter((x): x is { k: Kind; p: Pick } => !!x);
+  const extra = r.tens.filter((p) => !best.some((b) => b.p.item.title_id === p.item.title_id));
+  const posters: { cap: string; p: Pick }[] = [...best.map((b) => ({ cap: KIND[b.k].best + ' of ' + r.year, p: b.p })), ...extra.map((p) => ({ cap: '10 out of 10', p }))].slice(0, story ? 4 : 3);
+  const [av, ...imgs] = await Promise.all([loadImg(profile.avatar_url), ...posters.map((x) => loadImg(x.p.item.title.poster_url))]);
+
+  let y = story ? 110 : 70;
   // who
-  const av = await loadImg(profile.avatar_url);
-  if (av) { g.save(); g.beginPath(); g.arc(pad + 36, y - 22, 36, 0, Math.PI * 2); g.clip(); g.drawImage(av, pad, y - 58, 72, 72); g.restore(); }
-  text((profile.display_name || profile.handle || 'My') + ' · ' + r.year, 40, '#F2EFE8', 'Onest', 600, av ? pad + 92 : pad);
-  y += shape === 'story' ? 140 : 100;
-  let big = shape === 'story' ? 150 : 110;
-  g.font = `700 ${big}px 'Oswald', sans-serif`;
-  while (big > 60 && g.measureText(r.year + ' WRAPPED').width > W - pad * 2) { big -= 6; g.font = `700 ${big}px 'Oswald', sans-serif`; }
-  g.fillStyle = '#F2EFE8'; g.fillText(r.year + ' WRAPPED', pad, y);
-  y += shape === 'story' ? 110 : 80;
-  text(r.persona.emoji + ' ' + r.persona.name, shape === 'story' ? 58 : 46, '#FFD98A', 'Onest', 700);
+  if (av) { g.save(); g.beginPath(); g.arc(pad + 34, y + 34, 34, 0, Math.PI * 2); g.clip(); g.drawImage(av, pad, y, 68, 68); g.restore(); }
+  font(600, 36); g.fillStyle = ink; g.textBaseline = 'middle'; g.fillText(profile.display_name || profile.handle || '', av ? pad + 88 : pad, y + 34);
+  g.textBaseline = 'alphabetic';
+  y += story ? 250 : 175;
+  // title
+  let big = story ? 160 : 112; font(700, big, 'Oswald');
+  while (big > 60 && g.measureText(r.year + ' WRAPPED').width > inner) { big -= 6; font(700, big, 'Oswald'); }
+  g.fillStyle = ink; g.fillText(r.year + ' WRAPPED', pad, y);
+  y += story ? 80 : 62;
+  font(700, story ? 52 : 40); g.fillStyle = '#FFD98A'; g.fillText(fit(g, r.persona.emoji + ' ' + r.persona.name, inner), pad, y);
+  if (story) { y += 52; font(500, 32); g.fillStyle = soft; g.fillText(fit(g, r.persona.why, inner), pad, y); }
+
   // numbers
-  y += shape === 'story' ? 110 : 80;
-  const stats: [string, string][] = [[n(r.total), 'finished'], [n(r.totalHours), 'hours'], ...KINDS.filter((k) => r.byKind[k]).map((k) => [String(r.byKind[k]), KIND[k].many] as [string, string])].slice(0, 5) as [string, string][];
-  const perRow = shape === 'story' ? 3 : 4;
-  if (shape === 'square') stats.splice(4);
-  const colW = (W - pad * 2) / Math.min(perRow, stats.length);
-  stats.forEach(([v, l], k) => {
-    const row = Math.floor(k / perRow), col = k % perRow, x = pad + col * colW, yy = y + row * (shape === 'story' ? 170 : 130);
-    g.font = `700 ${shape === 'story' ? 92 : 70}px 'Oswald', sans-serif`; g.fillStyle = '#F2EFE8'; g.fillText(v, x, yy);
-    g.font = `500 34px 'Onest', sans-serif`; g.fillStyle = '#C9C2D8'; g.fillText(l, x, yy + 46);
+  y += story ? 150 : 95;
+  const stats: [string, string][] = [[n(r.total), 'finished'], [n(r.totalHours), 'hours']];
+  KINDS.forEach((k) => { if (r.byKind[k]) stats.push([String(r.byKind[k]), k === 'tv' && r.episodes ? 'shows · ' + n(r.episodes) + ' ep' : KIND[k].many]); });
+  const cells = stats.slice(0, story ? 6 : 4), per = story ? 3 : 4, colW = inner / per, rowH = story ? 170 : 130;
+  cells.forEach(([v, l], k) => {
+    const x = pad + (k % per) * colW, yy = y + Math.floor(k / per) * rowH;
+    font(700, story ? 88 : 66, 'Oswald'); g.fillStyle = ink; g.fillText(v, x, yy);
+    font(500, story ? 30 : 26); g.fillStyle = soft; g.fillText(fit(g, l, colW - 16), x, yy + 44);
   });
-  y += Math.ceil(stats.length / perRow) * (shape === 'story' ? 170 : 130) + 30;
-  // best of the year / top
-  const picks: Pick[] = KINDS.map((k) => r.best[k]?.winner).filter((x): x is Pick => !!x);
-  const list = (picks.length ? picks : r.tens).slice(0, shape === 'story' ? 4 : 3);
-  if (list.length) {
-    text(picks.length ? 'Best of ' + r.year : '10 out of 10', 38, '#C9C2D8', 'Onest', 600);
-    y += 40;
-    const pw = shape === 'story' ? 215 : 140, ph = pw * 1.5, gap = shape === 'story' ? (W - pad * 2 - pw * 4) / 3 : 30;
-    const imgs = await Promise.all(list.map((p) => loadImg(p.item.title.poster_url)));
-    list.forEach((p, k) => {
-      const x = pad + k * (pw + gap);
-      g.fillStyle = '#2A2A30'; g.fillRect(x, y, pw, ph);
-      const im = imgs[k]; if (im) g.drawImage(im, x, y, pw, ph);
-      g.font = `600 26px 'Onest', sans-serif`; g.fillStyle = '#F2EFE8';
-      let name = p.item.title.title; while (name.length > 3 && g.measureText(name).width > pw) name = name.slice(0, -2).trimEnd() + '…';
-      g.fillText(name, x, y + ph + 40);
+  y += Math.ceil(cells.length / per) * rowH + (story ? 60 : 10);
+
+  // posters
+  if (posters.length) {
+    const cols = story ? 4 : 3, gap = story ? 24 : 34, pw = story ? (inner - gap * (cols - 1)) / cols : 200, ph = pw * 1.5;
+    posters.forEach((x, k) => {
+      const px = pad + k * (pw + gap);
+      font(600, story ? 22 : 20); g.fillStyle = soft; g.fillText(fit(g, x.cap.toUpperCase(), pw), px, y);
+      cover(g, imgs[k] ?? null, px, y + 16, pw, ph);
+      if (!imgs[k]) { font(600, 24); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw - 24), px + 12, y + 16 + ph / 2); }
+      const t = TIERS.find((tt) => tt.id === x.p.tier);
+      if (t) { font(700, 20); const tw = g.measureText(t.label).width + 24; g.fillStyle = t.color; g.beginPath(); g.roundRect(px + 10, y + 16 + ph - 46, tw, 34, 17); g.fill(); g.fillStyle = '#121214'; g.fillText(t.label, px + 22, y + 16 + ph - 22); }
+      font(600, story ? 26 : 22); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw), px, y + 16 + ph + 36);
     });
-    y += ph + 80;
+    y += 16 + ph + 36 + (story ? 100 : 0);
   }
-  g.font = `700 40px 'Oswald', sans-serif`; g.fillStyle = '#F2EFE8'; g.fillText('QUEUED', pad, H - 70);
+
+  // records (story only — the square has no room)
+  if (story) {
+    const recs: string[] = [];
+    if (r.tens.length) recs.push('⭐ ' + plural(r.tens.length, 'perfect 10'));
+    if (r.binge) recs.push('🍿 ' + r.binge.count + ' episodes in a day');
+    if (r.streak > 2) recs.push('🔥 ' + r.streak + ' days in a row');
+    if (r.platinums + r.perfects) recs.push('🏆 ' + (r.platinums + r.perfects) + ' completed to 100%');
+    if (r.dayOne.length) recs.push('⚡ ' + plural(r.dayOne.length, 'day-one watch', 'day-one watches'));
+    if (r.nightOwl) recs.push('🦉 ' + plural(r.nightOwl, 'episode') + ' after midnight');
+    font(600, 32); g.fillStyle = ink;
+    recs.slice(0, 5).forEach((t, k) => { if (y + k * 58 < H - 150) g.fillText(fit(g, t, inner), pad, y + k * 58); });
+  }
+  font(700, 40, 'Oswald'); g.fillStyle = ink; g.fillText('QUEUED', pad, H - (story ? 80 : 56));
   return await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('toBlob'))), 'image/png'));
 }

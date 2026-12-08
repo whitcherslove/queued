@@ -210,6 +210,22 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const body = await req.json();
+    // a poster for drawing the year-recap card: browsers can only draw pictures that come with CORS, so we pass them through.
+    // Only known poster hosts; signed-in users only.
+    if (body.action === 'image') {
+      const auth = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
+      const { data: who } = await auth.auth.getUser();
+      if (!who?.user) return new Response('Sign in first', { status: 401, headers: CORS });
+      let u: URL; try { u = new URL(String(body.url ?? '')); } catch { return new Response('Bad url', { status: 400, headers: CORS }); }
+      const ok = u.protocol === 'https:' && /(^|\.)(tmdb\.org|igdb\.com|steamstatic\.com|steampowered\.com|hardcover\.app|openlibrary\.org|googleusercontent\.com|books\.google\.com|supabase\.co|rawg\.io|psnprofiles\.com|playstation\.com|xboxlive\.com)$/.test(u.hostname);
+      if (!ok) return new Response('Host not allowed', { status: 400, headers: CORS });
+      const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 Queued' } });
+      const type = r.headers.get('content-type') ?? '';
+      if (!r.ok || !type.startsWith('image/')) return new Response('No image', { status: 404, headers: CORS });
+      const bytes = await r.arrayBuffer();
+      if (bytes.byteLength > 5_000_000) return new Response('Too big', { status: 413, headers: CORS });
+      return new Response(bytes, { headers: { ...CORS, 'content-type': type, 'cache-control': 'public, max-age=86400' } });
+    }
     // one-off: fill missing Metascores (movies and shows) from Metacritic, a few titles per call
     if (body.action === 'mc_backfill') {
       const dbb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
