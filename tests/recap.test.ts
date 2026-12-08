@@ -30,7 +30,7 @@ describe('year recap', () => {
     expect(r.last?.item.id).toBe(g.id);
   });
 
-  it('best of the year: released this year, tier first, then score, then finished later', () => {
+  it('best of the year: released this year, tier first, then score; same rating = shared place', () => {
     const a = item('movies', { release_date: '2026-02-01', title: 'A' }), b = item('movies', { release_date: '2026-03-01', title: 'B' });
     const c = item('movies', { release_date: '2026-04-01', title: 'C' }), old = item('movies', { release_date: '2020-01-01', title: 'Old' });
     const r = computeRecap(2026, [a, b, c, old], [
@@ -39,13 +39,28 @@ describe('year recap', () => {
       log(c, '2026-07-01T20:00:00Z', { tier: 'ten', score: 4.75 }),
       log(old, '2026-07-02T20:00:00Z', { tier: 'ten', score: 5 })
     ], [], {}, NOW);
-    expect(r.best.movies?.winner.item.title.title).toBe('C');   // same tier & score → finished later
-    expect(r.best.movies?.runner?.item.title.title).toBe('B');
+    expect(r.best.movies?.top.map((p) => p.item.title.title + ' ' + p.rank + (p.tied ? '=' : ''))).toEqual(['B 1=', 'C 1=', 'A 3']);   // B and C share #1
+    expect(r.best.movies?.tie?.rank).toBe(1);
     expect(r.best.movies?.count).toBe(3);                         // the 2020 movie doesn't count
-    expect(r.best.movies?.top.map((p) => p.item.title.title)).toEqual(['C', 'B', 'A']);
     expect(r.best.games).toBeUndefined();                         // no slide when nothing qualifies
-    expect(r.bestAll.movies?.top.map((p) => p.item.title.title)).toEqual(['Old', 'C', 'B', 'A']);   // any year: the 2020 movie leads (10, score 5)
+    expect(r.bestAll.movies?.top.map((p) => p.item.title.title)).toEqual(['Old', 'B', 'C', 'A']);   // any year: the 2020 movie leads (10, score 5)
     expect(r.bestAll.movies?.count).toBe(4);
+  });
+
+  it('breaking a tie: your pick goes first, the rest keep sharing', () => {
+    const mk = (t: string) => item('movies', { release_date: '2026-02-01', title: t });
+    const [p, q, r0, s0] = ['P', 'Q', 'R', 'S'].map(mk);
+    const logs = [p, q, r0, s0].map((x, k) => log(x, `2026-0${k + 1}-01T12:00:00Z`, { tier: 'ten', score: 5 }));
+    const before = computeRecap(2026, [p, q, r0, s0], logs, [], {}, NOW);
+    expect(before.best.movies?.top.map((x) => x.rank + (x.tied ? '=' : ''))).toEqual(['1=', '1=', '1=', '1=']);
+    const key = before.best.movies!.tie!.key;
+    const after = computeRecap(2026, [p, q, r0, s0], logs, [], {}, NOW, { [key]: [s0.title_id] });
+    expect(after.best.movies?.winner.item.title.title).toBe('S');
+    expect(after.best.movies?.top.map((x) => x.item.title.title + ' ' + x.rank + (x.tied ? '=' : ''))).toEqual(['S 1', 'P 2=', 'Q 2=', 'R 2=']);
+    expect(after.best.movies?.tie?.rank).toBe(2);
+    const done = computeRecap(2026, [p, q, r0, s0], logs, [], {}, NOW, { [key]: [s0.title_id, r0.title_id, q.title_id] });
+    expect(done.best.movies?.top.map((x) => x.item.title.title + ' ' + x.rank)).toEqual(['S 1', 'R 2', 'Q 3', 'P 4']);
+    expect(done.best.movies?.tie).toBeNull();
   });
 
   it('show of the year is the season that aired this year', () => {

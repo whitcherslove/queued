@@ -5,7 +5,7 @@ import { imageBlob, loadEverything, loadMarksDetail, recapAi, type MarkDetail, t
 import { merged } from '../lib/logic';
 import { loadMySteam, steamConnected, useSteamAll } from '../lib/steam';
 import { TIERS } from '../lib/scores';
-import { computeRecap, funUnits, type Kind, type Pick, type Recap as R } from '../lib/recap';
+import { computeRecap, funUnits, type Kind, type Pick, type Recap as R, type Tie, type TieChoices } from '../lib/recap';
 import { useBackLayer } from '../lib/back';
 import { notify } from '../lib/dialog';
 import ScoreRing from '../components/ScoreRing';
@@ -54,8 +54,17 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
     })();
   }, [year]);
 
-  const r = useMemo(() => (items ? computeRecap(year, items, logs, marks, steam) : null), [items, logs, marks, steam, year]);
-  const slides = useMemo(() => (r ? buildSlides(r) : []), [r, guess, ai, scale]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ties you broke in a duel; kept on this device
+  const tiesKey = 'queued.recapTies.' + year;
+  const [ties, setTies] = useState<TieChoices>(() => { try { return JSON.parse(localStorage.getItem('queued.recapTies.' + year) ?? '{}') as TieChoices; } catch { return {}; } });
+  const [duelOn, setDuelOn] = useState<string | null>(null);
+  const pickTie = (key: string, winner: string) => setTies((t) => {
+    const next = { ...t, [key]: [...(t[key] ?? []).filter((x) => x !== winner), winner] };
+    try { localStorage.setItem(tiesKey, JSON.stringify(next)); } catch { /* fine */ }
+    return next;
+  });
+  const r = useMemo(() => (items ? computeRecap(year, items, logs, marks, steam, new Date(), ties) : null), [items, logs, marks, steam, year, ties]);
+  const slides = useMemo(() => (r ? buildSlides(r) : []), [r, guess, ai, scale, duelOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (d: number) => setI((x) => Math.max(0, Math.min(slides.length - 1, x + d)));
   const tap = (e: React.MouseEvent) => {
@@ -160,29 +169,35 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
       {r.tens.length > 12 && <p className="rc-small">…and {r.tens.length - 12} more</p>}
     </> });
     const relYear = (p: Pick) => p.item.title.year ?? (p.item.title.release_date ? Number(p.item.title.release_date.slice(0, 4)) : null);
-    const topSlide = (id: string, k: Kind, kicker: string, top: Pick[], foot: string, showYear: boolean): Slide => {
+    const place = (p: Pick) => (p.rank ?? 0) + (p.tied ? '=' : '');
+    const topSlide = (id: string, k: Kind, kicker: string, top: Pick[], tie: Tie | null, foot: string, showYear: boolean): Slide => {
       const w = top[0], trophy = (w.item.platinum || w.item.steam_complete) && <span className="rc-trophy">🏆</span>;
       const yr = (p: Pick) => (showYear && relYear(p) ? <span className="rc-yr"> · {relYear(p)}</span> : null);
+      const firstTie = !!tie && tie.rank === 1;
+      const duel = tie && (firstTie || duelOn === id) ? <Duel key={tie.key + tie.picks.length} tie={tie} first={firstTie} poster={poster} onPick={(winner) => { pickTie(tie.key, winner); setDuelOn(null); }} /> : null;
+      const row = (p: Pick) => <li key={p.item.id + p.at}><span className={'rc-rank' + (p.tied ? ' tied' : '')}>{place(p)}</span>{poster(p, 26)}<span className="rc-tname">{p.label}{yr(p)}</span>{rating(p, true)}</li>;
       return { id, bg: `linear-gradient(160deg,${KIND[k].color}55,#121214 72%)`, body: <>
         <div className="rc-kicker">{kicker}</div>
-        {top.length > 3
-          ? <div className="rc-vs"><div className="rc-hero">{poster(w, 96)}{trophy}</div>
-              <div><div className="rc-big sm">{w.label}{yr(w)}</div>{rating(w)}</div></div>
-          : <><div className="rc-hero">{poster(w, 150)}{trophy}</div>
-              <div className="rc-big">{w.label}{yr(w)}</div>
-              {rating(w)}</>}
-        {top.length > 1 && <ol className="rc-top" start={2}>{top.slice(1).map((p, k2) => (
-          <li key={p.item.id + p.at}><span className="rc-rank">{k2 + 2}</span>{poster(p, 26)}<span className="rc-tname">{p.label}{yr(p)}</span>{rating(p, true)}</li>))}</ol>}
+        {firstTie ? duel
+          : top.length > 3
+            ? <div className="rc-vs"><div className="rc-hero">{poster(w, 96)}{trophy}</div>
+                <div><div className="rc-big sm">{w.label}{yr(w)}</div>{rating(w)}</div></div>
+            : <><div className="rc-hero">{poster(w, 150)}{trophy}</div>
+                <div className="rc-big">{w.label}{yr(w)}</div>
+                {rating(w)}</>}
+        {!firstTie && duel}
+        {(firstTie ? top.length > 0 : top.length > 1) && <ol className="rc-top">{(firstTie ? top : top.slice(1)).map(row)}</ol>}
+        {tie && !firstTie && duelOn !== id && <button className="rc-btn ghost sm" onClick={() => setDuelOn(id)}>Break the tie for #{tie.rank}</button>}
         <p className="rc-small">{foot}</p>
       </> };
     };
     KINDS.forEach((k) => {
       const b = r.best[k], all = r.bestAll[k];
-      if (b) s.push(topSlide('best-' + k, k, KIND[k].best + ' of ' + r.year, b.top,
+      if (b) s.push(topSlide('best-' + k, k, KIND[k].best + ' of ' + r.year, b.top, b.tie,
         (b.count > b.top.length ? `Top ${b.top.length} of ` : 'Out of ') + plural(b.count, 'new ' + KIND[k].one) + ' from ' + r.year + ' you rated', false));
       // then: everything you finished this year, whatever year it came out — only if that's a different list
       const same = !!b && !!all && all.count === b.count;
-      if (all && !same) s.push(topSlide('all-' + k, k, 'Your top ' + KIND[k].many + ' of ' + r.year, all.top,
+      if (all && !same) s.push(topSlide('all-' + k, k, 'Your top ' + KIND[k].many + ' of ' + r.year, all.top, all.tie,
         'Any year · finished in ' + r.year + ' · ' + (all.count > all.top.length ? `top ${all.top.length} of ${n(all.count)}` : plural(all.count, KIND[k].one)), true));
     });
     if (r.lovedVsCritics || r.criticsVsYou) s.push({ id: 'critics', bg: 'linear-gradient(160deg,#4A1C2C,#121214 70%)', body: <>
@@ -266,6 +281,30 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
           <button className="rc-close" aria-label="Close" onClick={onClose}>✕</button>
           <div className="rc-body" key={slide.id}>{slide.body}</div>
         </div>}
+    </div>
+  );
+}
+
+/* ---------------- tie duel ---------------- */
+
+/** Head to head: the current favourite against the next one, until one is left. */
+function Duel({ tie, first, poster, onPick }: { tie: Tie; first: boolean; poster: (p: Pick, w?: number) => JSX.Element | null; onPick: (titleId: string) => void }) {
+  const [champ, setChamp] = useState(0);
+  const [next, setNext] = useState(1);
+  const a = tie.picks[champ], b = tie.picks[next];
+  const choose = (which: number) => {
+    const c = which;
+    if (next + 1 >= tie.picks.length) { onPick(tie.picks[c].item.title_id); return; }
+    setChamp(c); setNext(next + 1);
+  };
+  return (
+    <div className="rc-duel">
+      <div className="rc-big sm">{first ? 'It’s a tie for first' : 'Tie for #' + tie.rank}</div>
+      <p className="rc-small">Same rating — which one wins?{tie.picks.length > 2 ? ` (${next} of ${tie.picks.length - 1})` : ''}</p>
+      <div className="rc-duel-row">
+        {[champ, next].map((ix, side) => { const p = ix === champ ? a : b; return (
+          <button key={p.item.id + side} className="rc-duel-pick" onClick={() => choose(ix)}>{poster(p, 120)}<span>{p.label}</span></button>); })}
+      </div>
     </div>
   );
 }

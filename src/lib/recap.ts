@@ -9,7 +9,33 @@ export type Kind = 'movies' | 'tv' | 'games' | 'books';
 export const KIND_OF = (section: string): Kind => (section === 'movies' ? 'movies' : section === 'tv' ? 'tv' : section === 'books' ? 'books' : 'games');
 const TIER_RANK: Record<string, number> = { ten: 5, awesome: 4, fine: 3, sobad: 2, filth: 1 };
 
-export interface Pick { item: LibItem; at: string; tier: string | null; score: number | null; label: string; extra?: string }
+export interface Pick { item: LibItem; at: string; tier: string | null; score: number | null; label: string; extra?: string; rank?: number; tied?: boolean }
+/** A tie you haven't broken yet: these titles share a place. key = which list and which rating. */
+export interface Tie { key: string; rank: number; picks: Pick[] }
+/** Ties you broke yourself: list key → title ids in the order you picked them. */
+export type TieChoices = Record<string, string[]>;
+
+const sig = (p: Pick) => (p.tier ?? '') + ':' + (p.score ?? '');
+/** Places in a top list. Same rating = same place ("3="), alphabetical inside, unless you broke the tie (your picks first). */
+export function arrange(list: Pick[], key: string, ties: TieChoices): { list: Pick[]; tie: Tie | null } {
+  const out: Pick[] = []; let firstTie: Tie | null = null; let pos = 0;
+  for (let i = 0; i < list.length;) {
+    let j = i; while (j < list.length && sig(list[j]) === sig(list[i])) j++;
+    const g = list.slice(i, j), gk = key + '|' + sig(list[i]);
+    const chosen = (ties[gk] ?? []).filter((id) => g.some((p) => p.item.title_id === id));
+    const P = chosen.map((id) => g.find((p) => p.item.title_id === id)!);
+    const R = g.filter((p) => !chosen.includes(p.item.title_id)).sort((a, b) => a.item.title.title.localeCompare(b.item.title.title));
+    P.forEach((p) => { pos++; out.push({ ...p, rank: pos, tied: false }); });
+    if (R.length) {
+      const rank = pos + 1;
+      R.forEach((p) => out.push({ ...p, rank, tied: R.length > 1 }));
+      pos += R.length;
+      if (R.length > 1 && !firstTie) firstTie = { key: gk, rank, picks: R };
+    }
+    i = j;
+  }
+  return { list: out, tie: firstTie };
+}
 export interface Recap {
   year: number;
   total: number;                                  // things finished (not dropped)
@@ -19,8 +45,8 @@ export interface Recap {
   first: Pick | null; last: Pick | null;
   months: number[]; busiest: number; quietest: number;
   tens: Pick[];
-  best: Partial<Record<Kind, { winner: Pick; runner: Pick | null; top: Pick[]; count: number }>>;   // top: up to 10, winner first
-  bestAll: Partial<Record<Kind, { top: Pick[]; count: number }>>;     // finished and rated this year, released any year
+  best: Partial<Record<Kind, { winner: Pick; runner: Pick | null; top: Pick[]; count: number; tie: Tie | null }>>;   // top: up to 10, winner first
+  bestAll: Partial<Record<Kind, { top: Pick[]; count: number; tie: Tie | null }>>;     // finished and rated this year, released any year
   lovedVsCritics: { pick: Pick; meta: number } | null;   // you loved it, critics didn't
   criticsVsYou: { pick: Pick; meta: number } | null;     // critics loved it, you didn't
   rated: number; generousShare: number; critic: 'generous' | 'strict' | 'balanced';
@@ -57,7 +83,7 @@ function label(l: LogRow): string {
 }
 const pickOf = (l: LogRow, lab = label(l)): Pick => ({ item: l.library, at: l.watched_at, tier: l.tier, score: l.score == null ? null : Number(l.score), label: lab });
 
-export function computeRecap(year: number, items: LibItem[], logs: LogRow[], marks: MarkDetail[] | null, steam: Record<number, SteamStats>, now = new Date()): Recap {
+export function computeRecap(year: number, items: LibItem[], logs: LogRow[], marks: MarkDetail[] | null, steam: Record<number, SteamStats>, now = new Date(), ties: TieChoices = {}): Recap {
   const inYear = (iso: string) => yearOf(iso) === year;
   const all = logs.filter((l) => inYear(l.watched_at));
   const done = all.filter((l) => !l.dropped).sort((a, b) => a.watched_at.localeCompare(b.watched_at));
@@ -107,7 +133,8 @@ export function computeRecap(year: number, items: LibItem[], logs: LogRow[], mar
     }).filter((x): x is Pick => !!x);
     // one entry per title (a rewatch doesn't count twice)
     const seen = new Set<string>(); const list = c.sort(better).filter((p) => (seen.has(p.item.title_id) ? false : (seen.add(p.item.title_id), true)));
-    if (list.length) best[k] = { winner: list[0], runner: list[1] ?? null, top: list.slice(0, 10), count: list.length };
+    const a = arrange(list, 'best-' + k, ties);
+    if (list.length) best[k] = { winner: a.list[0], runner: a.list[1] ?? null, top: a.list.slice(0, 10), count: list.length, tie: a.tie && a.tie.rank <= 10 ? a.tie : null };
   });
 
   const bestAll: Recap['bestAll'] = {};
@@ -115,7 +142,8 @@ export function computeRecap(year: number, items: LibItem[], logs: LogRow[], mar
     const seen = new Set<string>();
     const list = rated.filter((l) => KIND_OF(l.library.section) === k).map((l) => pickOf(l)).sort(better)
       .filter((p) => (seen.has(p.item.title_id) ? false : (seen.add(p.item.title_id), true)));
-    if (list.length) bestAll[k] = { top: list.slice(0, 10), count: list.length };
+    const a = arrange(list, 'all-' + k, ties);
+    if (list.length) bestAll[k] = { top: a.list.slice(0, 10), count: list.length, tie: a.tie && a.tie.rank <= 10 ? a.tie : null };
   });
 
   // you vs the critics (Metascore): your rating as 0–100
