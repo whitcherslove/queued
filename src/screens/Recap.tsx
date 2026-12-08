@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibItem, LogRow } from '../lib/types';
 import type { Profile } from '../lib/profile';
-import { imageBlob, loadEverything, loadMarksDetail, recapAi, type MarkDetail } from '../lib/remote';
+import { imageBlob, loadEverything, loadMarksDetail, recapAi, type MarkDetail, type RecapAi } from '../lib/remote';
 import { merged } from '../lib/logic';
 import { loadMySteam, steamConnected, useSteamAll } from '../lib/steam';
 import { TIERS } from '../lib/scores';
@@ -35,7 +35,9 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
   const [failed, setFailed] = useState(false);
   const [i, setI] = useState(0);
   const [guess, setGuess] = useState<Kind | null>(null);
-  const [ai, setAi] = useState<{ forecast?: string; roast?: string; busy?: string }>({});
+  const [ai, setAi] = useState<{ res?: RecapAi; busy?: boolean }>(() => {
+    try { const v = localStorage.getItem('queued.recapAi.' + year); return v ? { res: JSON.parse(v) as RecapAi } : {}; } catch { return {}; }
+  });
   const steam = useSteamAll();
   const scale = profile.settings.scale ?? 5;
   useBackLayer(true, onClose);
@@ -63,17 +65,37 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
     if (e.clientX < w * 0.3) go(-1); else go(1);
   };
 
-  const facts = () => r && ({
-    year: r.year, finished: r.byKind, hours: r.totalHours, episodes: r.episodes, pages: r.pages,
-    tens: r.tens.slice(0, 8).map((p) => p.label), best: Object.fromEntries(KINDS.filter((k) => r.best[k]).map((k) => [k, r.best[k]!.winner.label])),
-    dropped: r.dropped.slice(0, 5).map((p) => p.label), soBadItsGood: r.soBad?.label, binge: r.binge ? r.binge.count + ' episodes of ' + r.binge.item.title.title + ' in one day' : null,
-    nightOwlEpisodes: r.nightOwl, streakDays: r.streak, backlog: r.backlogNow, critic: r.critic, persona: r.persona.name,
-    lovedDespiteCritics: r.lovedVsCritics?.pick.label, criticsLovedYouDidnt: r.criticsVsYou?.pick.label, steamTop: r.steamTop?.item.title.title
-  });
-  const askAi = async (kind: 'forecast' | 'roast') => {
-    setAi((a) => ({ ...a, busy: kind }));
-    try { const text = await recapAi(kind, facts(), 'en'); setAi((a) => ({ ...a, [kind]: text, busy: undefined })); }
-    catch (e) { setAi((a) => ({ ...a, busy: undefined })); notify((e as Error).message || 'The AI didn’t answer — try again.'); }
+  // what the AI gets: every title tagged with its kind and release year, so a movie is never mistaken for a book
+  const facts = () => {
+    if (!r) return null;
+    const kindOf = (p: Pick) => KIND[p.item.section === 'movies' ? 'movies' : p.item.section === 'tv' ? 'tv' : p.item.section === 'books' ? 'books' : 'games'].one;
+    const yr = (p: Pick) => p.item.title.year ?? (p.item.title.release_date ? Number(p.item.title.release_date.slice(0, 4)) : null);
+    const tag = (p: Pick | null | undefined) => (p ? { title: p.label, kind: kindOf(p), released: yr(p), rating: tier(p.tier)?.label ?? null } : null);
+    return {
+      year: r.year, finished: r.byKind, hoursTotal: r.totalHours, hoursByKind: Object.fromEntries(KINDS.map((k) => [k, Math.round(r.hours[k])])),
+      episodes: r.episodes, booksPages: r.pages, activeDays: r.activeDays, longestStreakDays: r.streak, episodesAfterMidnight: r.nightOwl,
+      busiestMonth: MONTHS[r.busiest], quietestMonth: MONTHS[r.quietest],
+      bestOfTheYear: Object.fromEntries(KINDS.filter((k) => r.best[k]).map((k) => [k, r.best[k]!.top.slice(0, 3).map(tag)])),
+      topAnyYear: Object.fromEntries(KINDS.filter((k) => r.bestAll[k]).map((k) => [k, r.bestAll[k]!.top.slice(0, 5).map(tag)])),
+      perfectTens: r.tens.slice(0, 12).map(tag), soBadItsGood: tag(r.soBad), dropped: r.dropped.slice(0, 6).map(tag),
+      oldestFinished: tag(r.oldest), dayOneWatches: r.dayOne.slice(0, 5).map(tag),
+      biggestBinge: r.binge ? { show: r.binge.item.title.title, episodes: r.binge.count, day: r.binge.day } : null,
+      lovedDespiteCritics: r.lovedVsCritics ? { ...tag(r.lovedVsCritics.pick), metascore: r.lovedVsCritics.meta } : null,
+      criticsLovedYouDidnt: r.criticsVsYou ? { ...tag(r.criticsVsYou.pick), metascore: r.criticsVsYou.meta } : null,
+      asACritic: r.critic, tierCounts: r.tierCounts,
+      backlog: { addedThisYear: r.added, finishedThisYear: r.finishedAll, waitingNow: r.backlogNow, clearsBy: r.clearYear, waitingLongest: r.oldestBacklog?.item.title.title ?? null },
+      steam: r.steamTop ? { mostPlayed: r.steamTop.item.title.title, hours: Math.round(r.steamTop.hours), deckGames: r.deckGames, pcGames: r.pcGames } : null,
+      trophies: { platinums: r.platinums, perfectSteam: r.perfects, rarest: r.rarest ? r.rarest.name + ' in ' + r.rarest.item.title.title + ' (' + r.rarest.pct.toFixed(1) + '%)' : null },
+      persona: r.persona.name
+    };
+  };
+  const askAi = async () => {
+    setAi((a) => ({ ...a, busy: true }));
+    try {
+      const res = await recapAi(year, facts());
+      setAi({ res, busy: false });
+      try { localStorage.setItem('queued.recapAi.' + year, JSON.stringify(res)); } catch { /* fine */ }
+    } catch (e) { setAi((a) => ({ ...a, busy: false })); notify((e as Error).message || 'The AI didn’t answer — try again.'); }
   };
 
   function poster(p: { item: LibItem } | null, w = 120) {
@@ -214,12 +236,16 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
     </> });
     if (r.total) s.push({ id: 'ai', bg: 'linear-gradient(160deg,#36204A,#121214 70%)', body: <>
       <div className="rc-kicker">The AI has thoughts</div>
-      <div className="rc-ai">
-        {ai.forecast ? <div className="rc-aitext"><div className="rc-cap">🔮 {r.year + 1} forecast</div>{ai.forecast}</div>
-          : <button className="rc-btn" disabled={!!ai.busy} onClick={() => askAi('forecast')}>{ai.busy === 'forecast' ? 'Looking into the future…' : '🔮 Forecast for ' + (r.year + 1)}</button>}
-        {ai.roast ? <div className="rc-aitext"><div className="rc-cap">🔥 Roast</div>{ai.roast}</div>
-          : <button className="rc-btn" disabled={!!ai.busy} onClick={() => askAi('roast')}>{ai.busy === 'roast' ? 'Sharpening jokes…' : '🔥 Roast my year'}</button>}
-      </div>
+      {!ai.res ? <>
+        <div className="rc-big">Let the AI judge your {r.year}</div>
+        <p className="rc-lead">A verdict, a little roast and three predictions for {r.year + 1}.</p>
+        <button className="rc-btn" disabled={!!ai.busy} onClick={() => askAi()}>{ai.busy ? 'Thinking about your year…' : '🔮 Judge my year'}</button>
+      </> : <div className="rc-ai" key={ai.res.verdict + ai.res.roast.join('')}>
+        {ai.res.verdict && <div className="rc-verdict">“{ai.res.verdict}”</div>}
+        {ai.res.roast.length > 0 && <><div className="rc-cap">🔥 Roast</div>{ai.res.roast.map((t, k) => <div key={'r' + k} className="rc-line" style={{ animationDelay: (0.3 + k * 0.35) + 's' }}>{t}</div>)}</>}
+        {ai.res.forecast.length > 0 && <><div className="rc-cap">🔮 {r.year + 1}</div>{ai.res.forecast.map((t, k) => <div key={'f' + k} className="rc-line fc" style={{ animationDelay: (1.4 + k * 0.35) + 's' }}>{t}</div>)}</>}
+        <button className="rc-btn ghost sm" disabled={!!ai.busy} onClick={() => askAi()}>{ai.busy ? 'Thinking…' : 'Another take'}</button>
+      </div>}
     </> });
     s.push({ id: 'persona', bg: 'linear-gradient(160deg,#1C2F5E,#5A2A6B 55%,#121214)', body: <>
       <div className="rc-kicker">Your {r.year}, in one word</div>

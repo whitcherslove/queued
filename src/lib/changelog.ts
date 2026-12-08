@@ -9,7 +9,7 @@ export const CHANGELOG: ChangeEntry[] = [
     title: 'Your year, wrapped',
     items: [
       { icon: '🎁', title: '2026 wrapped', text: 'Your year as stories: hours, the best movie, show, game and book of the year, your 10 out of 10s, records, the backlog, you vs the critics — and who you were this year. On Home through January, and in Stats any time.' },
-      { icon: '🔮', title: 'Forecast and roast', text: 'Ask the AI for a forecast of next year, or a friendly roast of this one.' },
+      { icon: '🔮', title: 'The AI judges your year', text: 'A one-line verdict, a little roast and three predictions for next year.' },
       { icon: '🖼', title: 'A card to share', text: 'The last story makes a picture — story or square — to send anywhere.' },
       { icon: '📺', title: 'Seasons still airing', text: 'Caught up on a season that’s still coming out? It’s no longer called finished — it is when the last episode is out and watched.' }
     ]

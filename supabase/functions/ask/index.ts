@@ -75,23 +75,32 @@ Deno.serve(async (req) => {
       try { const j = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? raw); return Response.json({ id: String(j.id), why: String(j.why ?? '') }, { headers: CORS }); }
       catch { return Response.json({ error: 'Couldn’t pick — try again.' }, { status: 502, headers: CORS }); }
     }
-    // mode "recap": a forecast for next year or a playful roast of the year, from the year's numbers
+    // mode "recap": the year's verdict, a few roast lines and forecasts for next year — as JSON, short lines
     if (mode === 'recap') {
       const { data: who } = await createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } }).auth.getUser();
       if (!who?.user) return Response.json({ error: 'Sign in first' }, { status: 401, headers: CORS });
-      const r = text as { kind?: string; facts?: unknown; lang?: string } | undefined;
-      const roast = r?.kind === 'roast';
-      const language = r?.lang === 'ru' ? 'Russian' : 'English';
+      const r = text as { facts?: unknown; year?: number } | undefined;
+      const next = (r?.year ?? new Date().getFullYear()) + 1;
+      const sys = `You are a witty friend looking at someone's year in movies, TV shows, games and books (the facts are JSON).
+Write in English. Every item in the facts is tagged with its kind (movie, show, game, book) and release year: always treat it as that kind — e.g. a "movie" called The Odyssey is the film, never the poem. Use only the facts given; never invent numbers, titles or habits.
+Return JSON: {"verdict": string, "roast": [string, string, string], "forecast": [string, string, string]}.
+- verdict: the whole year in one punchy line, max 12 words, like a headline. No emoji.
+- roast: 3 separate jokes, each max 20 words, each built on ONE specific fact (a title, a number, a contrast). Affectionate teasing, never mean, nothing about looks, health or private life.
+- forecast: 3 predictions for ${next}, each max 18 words, starting with one emoji, specific and playful, following from the facts (a franchise they'll return to, a habit that continues, a backlog joke). No hedging words like "might".
+Avoid clichés like "touch grass", "eyes haven't seen sunlight". No markdown.`;
       const tBody = {
-        systemInstruction: { parts: [{ text: (roast
-          ? 'You write a short, funny, affectionate roast of someone’s year of movies, TV shows, games and books, from the facts given. Tease specific facts (titles, numbers, habits), like a witty friend — never mean, never about their looks, health or private life. 4–6 short sentences.'
-          : 'You write a playful forecast for someone’s next year of movies, TV shows, games and books, from this year’s facts: 3 short predictions, each one line starting with an emoji, specific and fun (name titles or franchises they’re likely to get into, habits that will continue). No hedging.')
-          + ` Write in ${language}. Plain text, no markdown.` }] },
-        contents: [{ role: 'user', parts: [{ text: JSON.stringify(r?.facts ?? {}).slice(0, 8000) }] }]
+        systemInstruction: { parts: [{ text: sys }] },
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(r?.facts ?? {}).slice(0, 12000) }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 1 }
       };
       const m1 = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash', m2 = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash-lite';
       let out: string; try { out = await gemini(m1, tBody); } catch { out = await gemini(m2, tBody); }
-      return Response.json({ text: out.trim() }, { headers: CORS });
+      let j: { verdict?: unknown; roast?: unknown; forecast?: unknown } = {};
+      try { j = JSON.parse(out.replace(/^```(json)?|```$/g, '').trim()); } catch { /* fall through */ }
+      const lines = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 3) : []);
+      const res = { verdict: String(j.verdict ?? '').trim(), roast: lines(j.roast), forecast: lines(j.forecast) };
+      if (!res.verdict && !res.roast.length && !res.forecast.length) return Response.json({ error: 'The AI didn’t answer properly — try again.' }, { headers: CORS });
+      return Response.json(res, { headers: CORS });
     }
     const q = String(question ?? '').trim();
     if (!libraryId || !q) return Response.json({ error: 'libraryId and question are required' }, { status: 400, headers: CORS });

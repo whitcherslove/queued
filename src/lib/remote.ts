@@ -368,12 +368,13 @@ export async function pickTonight(wish: string, candidates: unknown[], liked: un
   return data;
 }
 
-/** Year recap: the AI's forecast for next year, or a friendly roast of this one. */
-export async function recapAi(kind: 'forecast' | 'roast', facts: unknown, lang: 'ru' | 'en'): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('ask', { body: { mode: 'recap', text: { kind, facts, lang } } });
+export interface RecapAi { verdict: string; roast: string[]; forecast: string[] }
+/** Year recap: the AI's verdict on the year, three roast lines and three forecasts for next year. */
+export async function recapAi(year: number, facts: unknown): Promise<RecapAi> {
+  const { data, error } = await supabase.functions.invoke('ask', { body: { mode: 'recap', text: { year, facts } } });
   if (error) throw await fnError(error);
   if (data?.error) throw new Error(data.error);
-  return String(data?.text ?? '');
+  return { verdict: String(data?.verdict ?? ''), roast: (data?.roast ?? []) as string[], forecast: (data?.forecast ?? []) as string[] };
 }
 
 /** A picture as a blob the browser may draw on a canvas (passed through our server when the host has no CORS). */
