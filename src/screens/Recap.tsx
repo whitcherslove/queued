@@ -137,20 +137,31 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
       <div className="rc-grid">{r.tens.slice(0, 12).map((p) => <div key={p.item.id + p.at}>{poster(p, 76)}<div className="rc-tiny">{p.label}</div></div>)}</div>
       {r.tens.length > 12 && <p className="rc-small">…and {r.tens.length - 12} more</p>}
     </> });
+    const relYear = (p: Pick) => p.item.title.year ?? (p.item.title.release_date ? Number(p.item.title.release_date.slice(0, 4)) : null);
+    const topSlide = (id: string, k: Kind, kicker: string, top: Pick[], foot: string, showYear: boolean): Slide => {
+      const w = top[0], trophy = (w.item.platinum || w.item.steam_complete) && <span className="rc-trophy">🏆</span>;
+      const yr = (p: Pick) => (showYear && relYear(p) ? <span className="rc-yr"> · {relYear(p)}</span> : null);
+      return { id, bg: `linear-gradient(160deg,${KIND[k].color}55,#121214 72%)`, body: <>
+        <div className="rc-kicker">{kicker}</div>
+        {top.length > 3
+          ? <div className="rc-vs"><div className="rc-hero">{poster(w, 96)}{trophy}</div>
+              <div><div className="rc-big sm">{w.label}{yr(w)}</div>{rating(w)}</div></div>
+          : <><div className="rc-hero">{poster(w, 150)}{trophy}</div>
+              <div className="rc-big">{w.label}{yr(w)}</div>
+              {rating(w)}</>}
+        {top.length > 1 && <ol className="rc-top" start={2}>{top.slice(1).map((p, k2) => (
+          <li key={p.item.id + p.at}><span className="rc-rank">{k2 + 2}</span>{poster(p, 26)}<span className="rc-tname">{p.label}{yr(p)}</span>{rating(p, true)}</li>))}</ol>}
+        <p className="rc-small">{foot}</p>
+      </> };
+    };
     KINDS.forEach((k) => {
-      const b = r.best[k]; if (!b) return;
-      s.push({ id: 'best-' + k, bg: `linear-gradient(160deg,${KIND[k].color}55,#121214 72%)`, body: <>
-        <div className="rc-kicker">{KIND[k].best} of {r.year}</div>
-        {b.top.length > 3
-          ? <div className="rc-vs"><div className="rc-hero">{poster(b.winner, 96)}{(b.winner.item.platinum || b.winner.item.steam_complete) && <span className="rc-trophy">🏆</span>}</div>
-              <div><div className="rc-big sm">{b.winner.label}</div>{rating(b.winner)}</div></div>
-          : <><div className="rc-hero">{poster(b.winner, 150)}{(b.winner.item.platinum || b.winner.item.steam_complete) && <span className="rc-trophy">🏆</span>}</div>
-              <div className="rc-big">{b.winner.label}</div>
-              {rating(b.winner)}</>}
-        {b.top.length > 1 && <ol className="rc-top" start={2}>{b.top.slice(1).map((p, k2) => (
-          <li key={p.item.id + p.at}><span className="rc-rank">{k2 + 2}</span>{poster(p, 26)}<span className="rc-tname">{p.label}</span>{rating(p, true)}</li>))}</ol>}
-        <p className="rc-small">{b.count > b.top.length ? `Top ${b.top.length} of ` : 'Out of '}{plural(b.count, 'new ' + KIND[k].one)} from {r.year} you rated</p>
-      </> });
+      const b = r.best[k], all = r.bestAll[k];
+      if (b) s.push(topSlide('best-' + k, k, KIND[k].best + ' of ' + r.year, b.top,
+        (b.count > b.top.length ? `Top ${b.top.length} of ` : 'Out of ') + plural(b.count, 'new ' + KIND[k].one) + ' from ' + r.year + ' you rated', false));
+      // then: everything you finished this year, whatever year it came out — only if that's a different list
+      const same = !!b && !!all && all.count === b.count;
+      if (all && !same) s.push(topSlide('all-' + k, k, 'Your top ' + KIND[k].many + ' of ' + r.year, all.top,
+        'Any year · finished in ' + r.year + ' · ' + (all.count > all.top.length ? `top ${all.top.length} of ${n(all.count)}` : plural(all.count, KIND[k].one)), true));
     });
     if (r.lovedVsCritics || r.criticsVsYou) s.push({ id: 'critics', bg: 'linear-gradient(160deg,#4A1C2C,#121214 70%)', body: <>
       <div className="rc-kicker">You vs the critics</div>

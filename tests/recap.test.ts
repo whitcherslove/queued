@@ -44,6 +44,8 @@ describe('year recap', () => {
     expect(r.best.movies?.count).toBe(3);                         // the 2020 movie doesn't count
     expect(r.best.movies?.top.map((p) => p.item.title.title)).toEqual(['C', 'B', 'A']);
     expect(r.best.games).toBeUndefined();                         // no slide when nothing qualifies
+    expect(r.bestAll.movies?.top.map((p) => p.item.title.title)).toEqual(['Old', 'C', 'B', 'A']);   // any year: the 2020 movie leads (10, score 5)
+    expect(r.bestAll.movies?.count).toBe(4);
   });
 
   it('show of the year is the season that aired this year', () => {

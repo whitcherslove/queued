@@ -20,6 +20,7 @@ export interface Recap {
   months: number[]; busiest: number; quietest: number;
   tens: Pick[];
   best: Partial<Record<Kind, { winner: Pick; runner: Pick | null; top: Pick[]; count: number }>>;   // top: up to 10, winner first
+  bestAll: Partial<Record<Kind, { top: Pick[]; count: number }>>;     // finished and rated this year, released any year
   lovedVsCritics: { pick: Pick; meta: number } | null;   // you loved it, critics didn't
   criticsVsYou: { pick: Pick; meta: number } | null;     // critics loved it, you didn't
   rated: number; generousShare: number; critic: 'generous' | 'strict' | 'balanced';
@@ -109,6 +110,14 @@ export function computeRecap(year: number, items: LibItem[], logs: LogRow[], mar
     if (list.length) best[k] = { winner: list[0], runner: list[1] ?? null, top: list.slice(0, 10), count: list.length };
   });
 
+  const bestAll: Recap['bestAll'] = {};
+  kinds.forEach((k) => {
+    const seen = new Set<string>();
+    const list = rated.filter((l) => KIND_OF(l.library.section) === k).map((l) => pickOf(l)).sort(better)
+      .filter((p) => (seen.has(p.item.title_id) ? false : (seen.add(p.item.title_id), true)));
+    if (list.length) bestAll[k] = { top: list.slice(0, 10), count: list.length };
+  });
+
   // you vs the critics (Metascore): your rating as 0–100
   const mine = (p: Pick) => (p.score != null ? p.score * 20 : (TIER_RANK[p.tier ?? ''] ?? 0) * 20);
   const withMeta = rated.map((l) => pickOf(l)).filter((p) => p.item.title.metascore != null);
@@ -193,7 +202,7 @@ export function computeRecap(year: number, items: LibItem[], logs: LogRow[], mar
   return {
     year, total: done.length, byKind, hours, totalHours, episodes: ms.length, pages,
     first: done[0] ? pickOf(done[0]) : null, last: done.length ? pickOf(done[done.length - 1]) : null,
-    months, busiest, quietest, tens, best,
+    months, busiest, quietest, tens, best, bestAll,
     lovedVsCritics: loved ? { pick: loved.pick, meta: loved.meta } : null, criticsVsYou: hated ? { pick: hated.pick, meta: hated.meta } : null,
     rated: rated.length, generousShare, critic, tierCounts, soBad, binge, streak, activeDays: days.size, nightOwl, dayOne,
     added, finishedAll, backlogNow: backlog.length, clearYear, oldestBacklog: oldestB ? { item: oldestB, since: created(oldestB)! } : null,
