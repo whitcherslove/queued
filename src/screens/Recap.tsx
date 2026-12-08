@@ -313,8 +313,8 @@ async function drawCard(r: R, profile: Profile, shape: 'story' | 'square'): Prom
 
   // what goes on it
   const best = KINDS.map((k) => (r.best[k] ? { k, p: r.best[k]!.winner } : null)).filter((x): x is { k: Kind; p: Pick } => !!x);
-  const extra = r.tens.filter((p) => !best.some((b) => b.p.item.title_id === p.item.title_id));
-  const posters: { cap: string; p: Pick }[] = [...best.map((b) => ({ cap: KIND[b.k].best + ' of ' + r.year, p: b.p })), ...extra.map((p) => ({ cap: '10 out of 10', p }))].slice(0, story ? 4 : 3);
+  // only the "of the year" winners; random 10s don't belong next to them. No winners at all → your 10s instead
+  const posters: { cap: string; p: Pick }[] = (best.length ? best.map((b) => ({ cap: KIND[b.k].best + ' of ' + r.year, p: b.p })) : r.tens.map((p) => ({ cap: '10 out of 10', p }))).slice(0, story ? 4 : 3);
   const [av, ...imgs] = await Promise.all([loadImg(profile.avatar_url), ...posters.map((x) => loadImg(x.p.item.title.poster_url))]);
 
   let y = story ? 110 : 70;
@@ -334,18 +334,18 @@ async function drawCard(r: R, profile: Profile, shape: 'story' | 'square'): Prom
   // numbers
   y += story ? 150 : 95;
   const stats: [string, string][] = [[n(r.total), 'finished'], [n(r.totalHours), 'hours']];
-  KINDS.forEach((k) => { if (r.byKind[k]) stats.push([String(r.byKind[k]), k === 'tv' && r.episodes ? 'shows · ' + n(r.episodes) + ' ep' : KIND[k].many]); });
+  KINDS.forEach((k) => { const c = r.byKind[k]; if (c) stats.push([String(c), (c === 1 ? KIND[k].one : KIND[k].many) + (k === 'tv' && r.episodes ? ' · ' + n(r.episodes) + ' ep' : '')]); });
   const cells = stats.slice(0, story ? 6 : 4), per = story ? 3 : 4, colW = inner / per, rowH = story ? 170 : 130;
   cells.forEach(([v, l], k) => {
     const x = pad + (k % per) * colW, yy = y + Math.floor(k / per) * rowH;
     font(700, story ? 88 : 66, 'Oswald'); g.fillStyle = ink; g.fillText(v, x, yy);
     font(500, story ? 30 : 26); g.fillStyle = soft; g.fillText(fit(g, l, colW - 16), x, yy + 44);
   });
-  y += Math.ceil(cells.length / per) * rowH + (story ? 60 : 10);
+  y += Math.ceil(cells.length / per) * rowH + (story ? 30 : 10);
 
   // posters
   if (posters.length) {
-    const cols = story ? 4 : 3, gap = story ? 24 : 34, pw = story ? (inner - gap * (cols - 1)) / cols : 200, ph = pw * 1.5;
+    const cols = story ? Math.max(3, posters.length) : 3, gap = story ? (cols === 3 ? 34 : 24) : 34, pw = story ? (inner - gap * (cols - 1)) / cols : 200, ph = pw * 1.5;
     posters.forEach((x, k) => {
       const px = pad + k * (pw + gap);
       font(600, story ? 22 : 20); g.fillStyle = soft; g.fillText(fit(g, x.cap.toUpperCase(), pw), px, y);
@@ -355,7 +355,7 @@ async function drawCard(r: R, profile: Profile, shape: 'story' | 'square'): Prom
       if (t) { font(700, 20); const tw = g.measureText(t.label).width + 24; g.fillStyle = t.color; g.beginPath(); g.roundRect(px + 10, y + 16 + ph - 46, tw, 34, 17); g.fill(); g.fillStyle = '#121214'; g.fillText(t.label, px + 22, y + 16 + ph - 22); }
       font(600, story ? 26 : 22); g.fillStyle = ink; g.fillText(fit(g, x.p.item.title.title, pw), px, y + 16 + ph + 36);
     });
-    y += 16 + ph + 36 + (story ? 100 : 0);
+    y += 16 + ph + 36 + (story ? (cols === 3 ? 80 : 100) : 0);
   }
 
   // records (story only — the square has no room)
