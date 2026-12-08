@@ -19,7 +19,7 @@ export interface Recap {
   first: Pick | null; last: Pick | null;
   months: number[]; busiest: number; quietest: number;
   tens: Pick[];
-  best: Partial<Record<Kind, { winner: Pick; runner: Pick | null; count: number }>>;
+  best: Partial<Record<Kind, { winner: Pick; runner: Pick | null; top: Pick[]; count: number }>>;   // top: up to 10, winner first
   lovedVsCritics: { pick: Pick; meta: number } | null;   // you loved it, critics didn't
   criticsVsYou: { pick: Pick; meta: number } | null;     // critics loved it, you didn't
   rated: number; generousShare: number; critic: 'generous' | 'strict' | 'balanced';
@@ -106,7 +106,7 @@ export function computeRecap(year: number, items: LibItem[], logs: LogRow[], mar
     }).filter((x): x is Pick => !!x);
     // one entry per title (a rewatch doesn't count twice)
     const seen = new Set<string>(); const list = c.sort(better).filter((p) => (seen.has(p.item.title_id) ? false : (seen.add(p.item.title_id), true)));
-    if (list.length) best[k] = { winner: list[0], runner: list[1] ?? null, count: list.length };
+    if (list.length) best[k] = { winner: list[0], runner: list[1] ?? null, top: list.slice(0, 10), count: list.length };
   });
 
   // you vs the critics (Metascore): your rating as 0–100

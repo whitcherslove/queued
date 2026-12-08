@@ -1653,3 +1653,14 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .recap-banner { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; margin-bottom: 14px; border: 0; border-radius: 18px; text-align: left; color: #F2EFE8; background: linear-gradient(120deg,#2B1D5C,#5A2A6B); font: inherit; }
 .recap-banner b { font-family: 'Oswald', sans-serif; font-size: 20px; text-transform: uppercase; display: block; }
 .recap-banner .rb-emoji { font-size: 30px; }
+
+.rc-top { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.rc-top li { display: flex; align-items: center; gap: 10px; }
+.rc-top .rc-poster { border-radius: 5px; box-shadow: none; }
+.rc-rank { width: 20px; text-align: right; font: 700 18px 'Oswald', sans-serif; color: rgba(242,239,232,.6); flex: none; }
+.rc-tname { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.rc-rate.sm { gap: 6px; flex: none; }
+.rc-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.rc-big.sm { font-size: 24px; margin-bottom: 8px; }
+.rc-top { gap: 6px; }
+.rc-top .rc-tname { font-size: 13px; }

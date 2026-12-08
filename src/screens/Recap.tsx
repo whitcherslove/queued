@@ -81,9 +81,9 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
     const t = p.item.title;
     return <div className="rc-poster" style={{ width: w, height: Math.round(w * 1.5) }}>{t.poster_url ? <img src={t.poster_url} alt="" /> : <span>{t.title}</span>}</div>;
   }
-  function rating(p: Pick) {
+  function rating(p: Pick, small = false) {
     const t = tier(p.tier);
-    return <span className="rc-rate">{t && <span className="tier-under" style={{ background: t.color }}>{t.label}</span>}{p.score != null && <ScoreRing value={p.score} scale={scale} size={34} fontSize={12} />}</span>;
+    return <span className={'rc-rate' + (small ? ' sm' : '')}>{t && !small && <span className="tier-under" style={{ background: t.color }}>{t.label}</span>}{t && small && <i className="rc-dot" style={{ background: t.color }} title={t.label} />}{p.score != null && <ScoreRing value={p.score} scale={scale} size={small ? 28 : 34} fontSize={small ? 10 : 12} />}</span>;
   }
 
   function buildSlides(r: R): Slide[] {
@@ -141,11 +141,15 @@ export default function Recap({ year, profile, onClose }: { year: number; profil
       const b = r.best[k]; if (!b) return;
       s.push({ id: 'best-' + k, bg: `linear-gradient(160deg,${KIND[k].color}55,#121214 72%)`, body: <>
         <div className="rc-kicker">{KIND[k].best} of {r.year}</div>
-        <div className="rc-hero">{poster(b.winner, 150)}{(b.winner.item.platinum || b.winner.item.steam_complete) && <span className="rc-trophy">🏆</span>}</div>
-        <div className="rc-big">{b.winner.label}</div>
-        {rating(b.winner)}
-        {b.runner && <p className="rc-small">Runner-up: {b.runner.label}</p>}
-        <p className="rc-small">Out of {plural(b.count, 'new ' + KIND[k].one)} from {r.year} you rated</p>
+        {b.top.length > 3
+          ? <div className="rc-vs"><div className="rc-hero">{poster(b.winner, 96)}{(b.winner.item.platinum || b.winner.item.steam_complete) && <span className="rc-trophy">🏆</span>}</div>
+              <div><div className="rc-big sm">{b.winner.label}</div>{rating(b.winner)}</div></div>
+          : <><div className="rc-hero">{poster(b.winner, 150)}{(b.winner.item.platinum || b.winner.item.steam_complete) && <span className="rc-trophy">🏆</span>}</div>
+              <div className="rc-big">{b.winner.label}</div>
+              {rating(b.winner)}</>}
+        {b.top.length > 1 && <ol className="rc-top" start={2}>{b.top.slice(1).map((p, k2) => (
+          <li key={p.item.id + p.at}><span className="rc-rank">{k2 + 2}</span>{poster(p, 26)}<span className="rc-tname">{p.label}</span>{rating(p, true)}</li>))}</ol>}
+        <p className="rc-small">{b.count > b.top.length ? `Top ${b.top.length} of ` : 'Out of '}{plural(b.count, 'new ' + KIND[k].one)} from {r.year} you rated</p>
       </> });
     });
     if (r.lovedVsCritics || r.criticsVsYou) s.push({ id: 'critics', bg: 'linear-gradient(160deg,#4A1C2C,#121214 70%)', body: <>

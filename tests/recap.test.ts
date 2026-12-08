@@ -42,6 +42,7 @@ describe('year recap', () => {
     expect(r.best.movies?.winner.item.title.title).toBe('C');   // same tier & score → finished later
     expect(r.best.movies?.runner?.item.title.title).toBe('B');
     expect(r.best.movies?.count).toBe(3);                         // the 2020 movie doesn't count
+    expect(r.best.movies?.top.map((p) => p.item.title.title)).toEqual(['C', 'B', 'A']);
     expect(r.best.games).toBeUndefined();                         // no slide when nothing qualifies
   });
 
