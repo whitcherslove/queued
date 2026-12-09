@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import { allPages } from './remote';
 
 export interface AchPick { name: string; desc?: string; icon: string | null; pct: number | null; at: string | null }
 export interface SteamStats {
@@ -34,9 +35,10 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } c
 function remember(r: One): One { if (r?.stats) { store = { ...store, [r.stats.appid]: r.stats }; save(); } return r; }
 /** once at start (after Home is drawn): the Steam numbers of the games in your lists, straight from the database */
 export async function loadMySteam() {
-  const { data, error } = await supabase.rpc('my_steam');
-  if (error || !data) return;
-  store = Object.fromEntries((data as SteamStats[]).map((s) => [s.appid, s])); save();
+  // page by page: one read stops at 1000 rows
+  let data: SteamStats[];
+  try { data = await allPages<SteamStats>((a, b) => supabase.rpc('my_steam').order('appid').range(a, b) as never); } catch { return; }
+  store = Object.fromEntries(data.map((s) => [s.appid, s])); save();
 }
 export const steamOf = (appid: number | null | undefined) => (appid ? store[appid] ?? null : null);
 export function useSteam(appid: number | null | undefined): SteamStats | null {
