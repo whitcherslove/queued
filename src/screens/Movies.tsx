@@ -280,6 +280,8 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   const nextSeasons = useMemo(() => watchingRows.caughtUp.filter((r) => r.it.status !== 'playing'), [watchingRows]);
   const shelved = (it: LibItem) => !!(it.overrides as { shelved?: boolean } | null)?.shelved;
   const outNow = useMemo(() => rest.filter((it) => !shelved(it) && movieState(it, it.title, null, today) === 'outNow').sort((x, y) => (y.title.release_date ?? '').localeCompare(x.title.release_date ?? '')), [rest, today]);
+  // must come before its first use below (a show announced without a date in the Backlog used to break this screen)
+  const isUpcoming = (t: Title) => /returning|planned|production|pilot/i.test(String((t.data as { status?: string } | null)?.status ?? ''));
   const soon = useMemo(() => rest.filter((it) => movieState(it, it.title, null, today) === 'comingSoon' || (isTv && !it.title.release_date && it.status === 'backlog' && isUpcoming(it.title)))
     .sort((x, y) => (x.title.release_date ?? '9999').localeCompare(y.title.release_date ?? '9999')), [rest, today, isTv]);
   // Backlog sort (remembered per section): your own order, or by date added / release / Metascore / length / name
@@ -306,7 +308,6 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
   const toggleSection = (k: string) => setCollapsed((c) => { const n = { ...c, [k]: !(c[k] ?? k === 'upToDate') }; try { localStorage.setItem('queued.collapsed', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const isCollapsed = (k: string) => collapsed[k] ?? k === 'upToDate';
-  const isUpcoming = (t: Title) => /returning|planned|production|pilot/i.test(String((t.data as { status?: string } | null)?.status ?? ''));
 
   /** A movie that isn't out yet can only go to Backlog — add it straight away, no choice sheet. */
   const offerAdd = async (t: Title) => {
