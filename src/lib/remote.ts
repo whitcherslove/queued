@@ -23,7 +23,7 @@ const TITLE_LIST = 'id, kind, source, source_id, imdb_id, title, release_date, y
 const listFields = (_section: Section) => LIB_BASE + ', title:titles(' + TITLE_LIST + ', data)';   // every section brings the title's data, so cards open complete
 
 /** The server returns at most 1000 rows per request, so long lists are read page by page. */
-async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+export async function allPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await page(from, from + 999);
@@ -256,7 +256,8 @@ export async function findOwnedGames(sourceIds: string[]): Promise<Record<string
 
 /** After the retro list changes: move each game to the section its platform now belongs to (Console ↔ Retro). */
 export async function resyncGameSections(sectionFor: (platform: string) => string): Promise<number> {
-  const { data } = await supabase.from('library').select('id, section, platform').in('section', ['console', 'retro']).not('platform', 'is', null);
+  // all of them, page by page (a single read stops at 1000 rows)
+  const data = await allPages<{ id: string; section: string; platform: string }>((a, b) => supabase.from('library').select('id, section, platform').in('section', ['console', 'retro']).not('platform', 'is', null).order('id').range(a, b) as never);
   const moves = (data ?? []).filter((r: any) => sectionFor(r.platform) !== r.section);
   await Promise.all(moves.map((r: any) => supabase.from('library').update({ section: sectionFor(r.platform) }).eq('id', r.id)));
   return moves.length;

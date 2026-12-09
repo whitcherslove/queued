@@ -1,3 +1,4 @@
+import { allPages } from './remote';
 import { supabase } from './supabase';
 
 /** A friend, a request (incoming / sent) or a suggestion (someone who uploaded your AppSheet rows). */
@@ -59,8 +60,9 @@ export async function friendSummary(friend: string): Promise<FriendSummary> {
 /** title ids you already have — to say "In your lists" instead of offering to add */
 /** My titles: title id → my entry (to open its card), so "already mine" can open it right away. */
 export async function myTitleIds(): Promise<Map<string, { id: string; section: string }>> {
-  const { data } = await supabase.from('library').select('id, title_id, section');
-  return new Map((data ?? []).map((r: { id: string; title_id: string; section: string }) => [r.title_id, { id: r.id, section: r.section }]));
+  // every title you have, page by page: a single read stops at 1000 rows, and then a title you own would look "new"
+  const data = await allPages<{ id: string; title_id: string; section: string }>((a, b) => supabase.from('library').select('id, title_id, section').order('id').range(a, b) as never);
+  return new Map(data.map((r) => [r.title_id, { id: r.id, section: r.section }]));
 }
 
 export async function deleteActivity(id: string): Promise<void> {
