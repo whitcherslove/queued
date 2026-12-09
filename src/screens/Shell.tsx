@@ -85,6 +85,7 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
   const opened = (() => { const o = new URLSearchParams(window.location.search).get('open'); if (o) window.history.replaceState(null, '', window.location.pathname); return o && (SECTIONS as { id: string }[]).some((x) => x.id === o) ? (o as SectionId) : null; })();
   const [section, setSection] = useState<SectionId>(opened ?? startId);
   const [lastBar, setLastBar] = useState<SectionId>(SIDE(startId) ? BAR[0] : startId);
+  useEffect(() => { try { localStorage.setItem('queued.lastSection', section); } catch { /* fine */ } }, [section]);   // for error reports
   // Same soft transition as BarTab: the browser cross-fades the old and new screen (View Transitions);
   // the bottom bar stays put and its highlight glides to the new tab.
   const go = (id: SectionId) => {
@@ -147,7 +148,7 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
         ); })}
         {admin && <button className="drawer-item" onClick={() => { setDrawer(false); setAdminOpen(true); }}>Admin</button>}
         <button className="drawer-item" onClick={() => { setDrawer(false); setNewsOpen(true); }}>What’s new</button>
-        <span className="muted small drawer-foot">Queued · v4.31.11</span>
+        <span className="muted small drawer-foot">Queued · v4.31.12</span>
       </nav>
       <button className="drawer-scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />
     </div>

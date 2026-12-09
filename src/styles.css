@@ -1675,3 +1675,8 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .rc-duel-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 4px; }
 .rc-duel-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; border: 2px solid rgba(255,255,255,.18); border-radius: 18px; background: rgba(0,0,0,.2); color: #F2EFE8; font: 600 14px 'Onest', sans-serif; text-align: center; }
 .rc-duel-pick:active { border-color: #FFD98A; transform: scale(.97); }
+
+.crash { gap: 14px; padding: 24px; text-align: center; }
+.crash-title { font-family: 'Oswald', sans-serif; font-size: 26px; text-transform: uppercase; }
+.crash-text { max-width: 100%; white-space: pre-wrap; word-break: break-word; font-size: 12px; background: rgba(255,255,255,.06); border-radius: 12px; padding: 10px 12px; text-align: left; }
+.crash-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
