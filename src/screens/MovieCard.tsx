@@ -5,9 +5,10 @@ import { DROPPED_COLOR, PICK_TIERS, TIERS, displayScore, imdbColor, metascoreCol
 import { needsRefresh, diffOverrides, latestLog, localDay, withLocalDay, longDate, metacriticSearch, merged, money, nextPosition, parseNum, releaseText, runtimeText, addonOf } from '../lib/logic';
 import { shortCountries } from '../lib/logic';
 import {
-  type Owned, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
+  type Owned, checkBookContent, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
 } from '../lib/remote';
 import ScoreRing from '../components/ScoreRing';
+import { bookContentOf, type BookContent } from '../components/Rows';
 import DateField from '../components/DateField';
 import SafeRange from '../components/SafeRange';
 import Overview from '../components/Overview';
@@ -386,6 +387,15 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   const toggleDidntFinish = () => { if (!last) return; const l = last, v = !l.dropped; optimistic(() => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, dropped: v } : x))), () => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, dropped: !v } : x))), () => updateLog(l.id, { dropped: v })); };
   const toggleNext = () => { const v = !item.up_next; optimistic(() => setItem({ ...item, up_next: v }), () => setItem({ ...item, up_next: !v }), () => updateItem(item.id, { up_next: v, position: backlogCount })); };
 
+  // Content check (books, with the setting on): asked once, kept on the book
+  const [contentNow, setContentNow] = useState<BookContent | null>(null);
+  const [contentBusy, setContentBusy] = useState(false);
+  const checkContent = async (again: boolean) => {
+    setContentBusy(true);
+    try { setContentNow(await checkBookContent(item.id, again)); onChanged?.(); }
+    catch (e) { setError((e as Error).message || 'Couldn’t check. Try again.'); }
+    finally { setContentBusy(false); }
+  };
   const send = async (text: string) => {
     const q = text.trim(); if (!q) return;
     setDraft('');
@@ -687,6 +697,26 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
         <section className="card stack">
           <span className="h2">Details</span>
           {t.genres.length > 0 && <div className="stack-sm"><span className="muted small">Genres</span><div className="row">{t.genres.map((g) => <span key={g} className="pill" style={{ background: 'var(--surface2)' }}>{g}</span>)}</div></div>}
+          {book && settings.bookContent && (() => {
+            const c = contentNow ?? bookContentOf(t);
+            const LV: Record<string, [string, string]> = { explicit: ['Explicit sex scenes · 18+', '#DE3C49'], mild: ['Sex scenes, not described · 16+', '#D98A1F'], none: ['No sex scenes', '#39C316'], unknown: ['The AI doesn’t know this book well', '#8A8790'] };
+            return (
+              <div className="stack-sm">
+                <span className="muted small">Content</span>
+                {!c ? <button className="btn" disabled={contentBusy} onClick={() => checkContent(false)}>{contentBusy ? 'Checking…' : '🔞 Check content'}</button>
+                  : <div className="content-box">
+                      <span className="content-level"><i className="dot" style={{ background: LV[c.sex][1] }} />{LV[c.sex][0]}</span>
+                      {c.sex_note && <span className="small">{c.sex_note}</span>}
+                      {c.warnings.length > 0 && <div className="row">{c.warnings.map((w) => <span key={w} className="pill" style={{ background: 'var(--surface)' }}>{w}</span>)}</div>}
+                      {c.note && <span className="small muted">{c.note}</span>}
+                      <span className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="tiny muted">AI · {c.sure === 'high' ? 'sure' : c.sure === 'medium' ? 'fairly sure' : 'not sure'} · may be wrong</span>
+                        <button className="link small" disabled={contentBusy} onClick={() => checkContent(true)}>{contentBusy ? 'Checking…' : 'Check again'}</button>
+                      </span>
+                    </div>}
+              </div>
+            );
+          })()}
           {game ? <>
             {/* games: tidy groups instead of a free-form grid */}
             {ttb && (ttb.main || ttb.full) && (

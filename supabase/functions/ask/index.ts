@@ -40,6 +40,43 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const { libraryId, question, mode, text, lang } = await req.json();
+    // mode "content": what's in a book — sex scenes (none / mild / explicit) and other content warnings.
+    // Kept on the book itself, so it's asked once for everybody; "again" asks anew.
+    if (mode === 'content') {
+      const user = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
+      const { data: lib } = await user.from('library').select('id, section, title:titles(id, title, year, directors, data)').eq('id', libraryId).maybeSingle();
+      const t = (lib as any)?.title;
+      if (!lib || !t || (lib as any).section !== 'books') return Response.json({ error: 'Not one of your books' }, { status: 400, headers: CORS });
+      if (t.data?.content_ai && !(text as { again?: boolean } | undefined)?.again) return Response.json({ content: t.data.content_ai }, { headers: CORS });
+      const { data: okAi } = await user.rpc('ai_take', { kind: 'content' });
+      if (okAi === false) return Response.json({ error: 'You’ve used today’s AI picks — try again tomorrow.' }, { status: 429, headers: CORS });
+      const who = (t.directors ?? []).slice(0, 2).join(', ');
+      const series = t.data?.series ? ` It is part of the series "${t.data.series.name}"${t.data.series.position ? ', volume ' + t.data.series.position : ''}.` : '';
+      const sys = `You check books for content, like a parents' guide. Book: "${t.title}"${who ? ' by ' + who : ''}${t.year ? ' (' + t.year + ')' : ''}.${series}
+Answer for THIS book (this volume, if it's a series). No plot spoilers. If you don't really know this book, say "unknown" rather than guess.
+Return only JSON: {"sex": "none" | "mild" | "explicit" | "unknown", "sex_note": string, "warnings": string[], "note": string, "sure": "high" | "medium" | "low"}
+- sex: none = no sex scenes; mild = sex happens but fades to black / not described in detail; explicit = described on the page.
+- sex_note: one short line on what kind (e.g. "several explicit scenes, one non-consensual"); empty if none.
+- warnings: up to 6 short labels of other heavy content (e.g. "Violence", "Sexual assault", "Self-harm", "Drug use", "Abuse", "Gore", "Suicide").
+- note: one or two plain sentences that sum it up for someone deciding whether to read it.`;
+      const body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'Check this book.' }] }], tools: [{ google_search: {} }] };
+      const m1 = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash', m2 = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash-lite';
+      let out: string; try { out = await gemini(m1, body); } catch { out = await gemini(m2, body); }
+      let j: any = null;
+      try { const m = out.match(/\{[\s\S]*\}/); j = m ? JSON.parse(m[0]) : null; } catch { j = null; }
+      if (!j) return Response.json({ error: 'The AI didn’t answer properly — try again.' }, { headers: CORS });
+      const pick = (v: unknown, ok: string[], d: string) => (ok.includes(String(v)) ? String(v) : d);
+      const content = {
+        sex: pick(j.sex, ['none', 'mild', 'explicit', 'unknown'], 'unknown'), sex_note: String(j.sex_note ?? '').slice(0, 200),
+        warnings: (Array.isArray(j.warnings) ? j.warnings : []).map((x: unknown) => String(x).slice(0, 40)).filter(Boolean).slice(0, 6),
+        note: String(j.note ?? '').slice(0, 400), sure: pick(j.sure, ['high', 'medium', 'low'], 'low'), at: new Date().toISOString()
+      };
+      // kept on the book (titles are shared; only the server may write them)
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+      const { data: cur } = await admin.from('titles').select('data').eq('id', t.id).maybeSingle();
+      await admin.from('titles').update({ data: { ...((cur as any)?.data ?? {}), content_ai: content } }).eq('id', t.id);
+      return Response.json({ content }, { headers: CORS });
+    }
     // AI usage: counted per person, with a daily limit (set in Admin → Settings); the admin has none
     {
       const { data: okAi } = await createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } })

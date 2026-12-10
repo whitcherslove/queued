@@ -96,6 +96,10 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
             <span className="stack-sm grow"><strong>Metascore in Watched</strong><span className="muted small">Metascore in the Watched list and grid. Backlog always shows it</span></span>
             <span className={'switch' + (s.listMetascore ? ' on' : '')}><span /></span>
           </button>
+          <button className="switch-row flat" role="switch" aria-checked={!!s.bookContent} onClick={() => set({ bookContent: !s.bookContent })}>
+            <span className="stack-sm grow"><strong>Content check for books</strong><span className="muted small">A button in the book’s card: the AI says if there are sex scenes and other heavy content. Books with sex scenes get an 18+ or 16+ mark in your lists</span></span>
+            <span className={'switch' + (s.bookContent ? ' on' : '')}><span /></span>
+          </button>
           {/* push notifications on this phone */}
           <button className="switch-row flat" role="switch" aria-checked={pushOn} disabled={pushBusy} onClick={async () => {
             setPushBusy(true); setPushNote('');

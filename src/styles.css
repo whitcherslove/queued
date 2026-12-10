@@ -1680,3 +1680,9 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .crash-title { font-family: 'Oswald', sans-serif; font-size: 26px; text-transform: uppercase; }
 .crash-text { max-width: 100%; white-space: pre-wrap; word-break: break-word; font-size: 12px; background: rgba(255,255,255,.06); border-radius: 12px; padding: 10px 12px; text-align: left; }
 .crash-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+.sex-pill { display: inline-block; vertical-align: 2px; padding: 0 6px; border-radius: 999px; font: 700 10px 'Onest', sans-serif; letter-spacing: .3px; color: #fff; }
+.sex-pill.explicit { background: #DE3C49; } .sex-pill.mild { background: #D98A1F; }
+.content-box { display: grid; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--surface2); }
+.content-level { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.content-level .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

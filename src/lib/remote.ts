@@ -148,6 +148,14 @@ export async function askAi(libraryId: string, question: string): Promise<string
   return data.answer as string;
 }
 
+/** Content check of a book (AI): asked once, kept on the book; again = ask anew. */
+export async function checkBookContent(libraryId: string, again = false): Promise<import('../components/Rows').BookContent> {
+  const { data, error } = await supabase.functions.invoke('ask', { body: { mode: 'content', libraryId, text: { again } } });
+  if (error) throw await fnError(error);
+  if (data?.error) throw new Error(data.error);
+  return data.content;
+}
+
 export interface Owned { id: string; status: Status | string; up_next: boolean; tier?: string | null; score?: number | null; dropped?: boolean }
 
 /** Your copies of these titles, with the rating of the latest viewing. */

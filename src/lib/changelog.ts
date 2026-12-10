@@ -1,9 +1,16 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.32';
+export const APP_VERSION = '4.33';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.33',
+    title: 'Content check for books',
+    items: [
+      { icon: '🔞', title: 'What’s in a book', text: 'Turn on “Content check for books” in your profile. A button in the book’s card asks the AI about sex scenes (none, not described, explicit) and other heavy content. Books with sex scenes get an 18+ or 16+ mark in your lists.' }
+    ]
+  },
   {
     version: '4.32',
     title: 'Seasons, once',
