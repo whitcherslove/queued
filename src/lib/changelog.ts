@@ -1,9 +1,17 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.31';
+export const APP_VERSION = '4.32';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.32',
+    title: 'Seasons, once',
+    items: [
+      { icon: '📺', title: 'One season, one post', text: 'Finishing a season makes one journal entry and one post in the feed — however many times or places you tap. The feed now talks about seasons only; your overall take on a show stays in its card.' },
+      { icon: '⭐', title: 'Rate the season you just finished', text: 'The last episode takes you to that season’s rating. Rating a season you’re in the middle of finishes it.' }
+    ]
+  },
   {
     version: '4.31',
     title: 'Your year, wrapped',

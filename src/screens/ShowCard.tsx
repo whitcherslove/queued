@@ -217,7 +217,8 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
     marksNow.current = r.marks; setMarksState(r.marks);
     if (r.finished) itemNow.current = { ...item, status: 'done' } as LibItem;   // the next queued tap must not close it twice
     const justDone = on ? touched.filter((n) => !before.has(n) && seasonDone(n, r.marks)).sort((a, b) => b - a)[0] : undefined;
-    if (r.finished) { setJustFinished(true); setTakeOpen(true); }
+    // finishing a season → rate that season; My take (the show's overall rating) opens by itself only when no season was just finished
+    if (r.finished && justDone == null) { setJustFinished(true); setTakeOpen(true); }
     if (justDone != null) {
       // finished a season → straight to rating it
       setSeasonsOpen(true); setOpenS((o) => ({ ...o, [justDone]: true })); setRateFocus(justDone);
@@ -225,6 +226,17 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
       window.setTimeout(() => setRateFocus(null), 2600);
     } else if (r.finished) window.setTimeout(() => document.getElementById('my-take')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250);
   })();
+  /** Rating a season you're in the middle of (fully aired) = you've seen it: its remaining episodes get marked, so it's finished (once). */
+  const finishByRating = (n: number) => {
+    const it = itemNow.current; if (!it || onFirst || it.status !== 'playing' || !inPlanSeason(n)) return;
+    const all = eps.find((e) => e.season === n)?.episodes ?? [];
+    if (!all.length || all.some((e) => !e.air_date || e.air_date > today)) return;   // still airing: just the rating
+    const ms = marksNow.current;
+    const left = all.filter((e) => !ms.some((m) => m.season === n && m.episode === e.n && (!rewatching || !inPlanSeason(n) || m.watched_at >= since)));
+    if (left.length === all.length) return;   // not started: rating a season you haven't begun doesn't tick it all
+    if (left.length) void applyMarks(left.map((e) => ({ season: n, episode: e.n })), true);
+  };
+  const rateSeason = async (n: number, patch: { tier?: string | null; score?: number | null }) => { await setSeasonRating(n, patch); finishByRating(n); };
   const airedUpTo = (s: number, e: number) => {
     const out: { season: number; episode: number }[] = [];
     seasons.filter((x) => x.n <= s && (!plan || plan.includes(x.n))).forEach((x) => {
@@ -548,9 +560,9 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
                       {aired > 0 && !onFirst && <button className="btn sm" onClick={() => applyMarks(list.filter((e) => e.air_date && e.air_date <= today && (allSeen || !runSeen(e.s ?? s.n, e.n))).map((e) => ({ season: e.s ?? s.n, episode: e.n })), !allSeen)}>{allSeen ? 'Unmark all' : 'Mark season watched'}</button>}</div>
                     {rateFocus === s.n && <span className="just-finished">Season {s.n} finished · rate it</span>}
                     {onFirst && !firstCovers(s.n) && !marks.some((m) => m.season === s.n && inRun(m.watched_at, runs, selIdx)) ? <span className="muted small">Not in this watch — nothing to rate here.</span> : <>
-                    <div id={'season-rate-' + s.n} className={rateFocus === s.n ? 'rate-focus' : undefined}><RatingTiles label={'Season ' + s.n + ' rating'} value={rating?.tier ?? null} onPick={(v) => guard(async () => { await setSeasonRating(s.n, { tier: v }); })()} /></div>
+                    <div id={'season-rate-' + s.n} className={rateFocus === s.n ? 'rate-focus' : undefined}><RatingTiles label={'Season ' + s.n + ' rating'} value={rating?.tier ?? null} onPick={(v) => guard(async () => { await rateSeason(s.n, { tier: v }); })()} /></div>
                     <div className="score-row">
-                      <ScoreStepper size="sm" label="Season score" value={rating?.score ?? null} scale={scale} onChange={(sc) => { setRatings((r) => { const o = r.filter((x) => !(x.season === s.n && sameRun(x.run_key, tabKey))); return o.concat([{ library_id: item.id, season: s.n, tier: rating?.tier ?? null, score: sc, rated_at: today, run_key: tabKey }]); }); setSeasonRating(s.n, { score: sc }); }} /></div></>}
+                      <ScoreStepper size="sm" label="Season score" value={rating?.score ?? null} scale={scale} onChange={(sc) => { setRatings((r) => { const o = r.filter((x) => !(x.season === s.n && sameRun(x.run_key, tabKey))); return o.concat([{ library_id: item.id, season: s.n, tier: rating?.tier ?? null, score: sc, rated_at: today, run_key: tabKey }]); }); void rateSeason(s.n, { score: sc }).catch(() => setError('Couldn’t save. Try again.')); }} /></div></>}
                     <div className="ep-list">
                       {list.length === 0 && <span className="muted small">{ready ? 'No episodes announced yet.' : 'Loading episodes…'}</span>}
                       {list.map((e) => {

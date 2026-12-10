@@ -111,6 +111,13 @@ export async function insertLog(libraryId: string, log: Partial<ItemLog>): Promi
   return data as ItemLog;
 }
 
+/** A show's journal entry, written once: asking again for the same seasons in the same viewing returns the entry already there. */
+export async function addShowLog(libraryId: string, log: Partial<ItemLog>): Promise<ItemLog> {
+  const { data, error } = await supabase.rpc('add_show_log', { lid: libraryId, p: log });
+  if (error) throw error;
+  return data as ItemLog;
+}
+
 export async function updateLog(id: string, patch: Partial<ItemLog>): Promise<void> {
   const { error } = await supabase.from('logs').update(patch).eq('id', id);
   if (error) throw error;
