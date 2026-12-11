@@ -1686,3 +1686,14 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .content-box { display: grid; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--surface2); }
 .content-level { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
 .content-level .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+.deck-pill { display: inline-block; vertical-align: 2px; padding: 0 6px; border-radius: 999px; font: 700 10px 'Onest', sans-serif; color: #121214; }
+.deck-pill.f60 { background: #5FD6A0; } .deck-pill.f40 { background: #F2D58A; } .deck-pill.f30 { background: #F2A66B; } .deck-pill.f0 { background: #DE3C49; color: #fff; }
+.deck-fps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.deck-fps > div { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; padding: 8px 4px; text-align: center; display: grid; gap: 2px; }
+.deck-fps b { font: 700 20px 'Oswald', sans-serif; }
+.deck-fps .best { border: 2px solid #5FD6A0; background: rgba(95,214,160,.12); }
+.deck-fps .no b { opacity: .45; }
+.deck-table { display: grid; gap: 4px; font-size: 13px; }
+.deck-table > div { display: flex; justify-content: space-between; gap: 10px; }
+.deck-table > div > span:first-child { color: var(--muted, rgba(242,239,232,.6)); }

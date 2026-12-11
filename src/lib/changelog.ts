@@ -1,9 +1,16 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.33';
+export const APP_VERSION = '4.34';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.34',
+    title: 'Steam Deck settings',
+    items: [
+      { icon: '🎮', title: '60, 40 or 30 FPS?', text: 'Turn on “Steam Deck settings for games” in your profile (and pick LCD or OLED if you like). In the card of a game you play on Steam Deck, one button tells you which frame rate holds steady and the settings for it — in the game and in the Deck’s quick menu. Checked games get a Deck 60 / 40 / 30 mark in your lists.' }
+    ]
+  },
   {
     version: '4.33',
     title: 'Content check for books',

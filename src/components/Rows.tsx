@@ -39,3 +39,15 @@ export function SexPill({ t, on }: { t: { data?: unknown } | null | undefined; o
   if (!c || (c.sex !== 'explicit' && c.sex !== 'mild')) return null;
   return <> <span className={'sex-pill ' + c.sex} title={c.sex_note || (c.sex === 'explicit' ? 'Explicit sex scenes' : 'Sex scenes, not described in detail')}>{c.sex === 'explicit' ? '18+' : '16+'}</span></>;
 }
+
+/** How a game runs on Steam Deck (AI, with Valve's status and ProtonDB): kept on the game per Deck model. */
+export interface DeckInfo { fps: Record<'60' | '40' | '30', 'yes' | 'no' | 'maybe'>; best: 60 | 40 | 30 | 0; game: { name: string; value: string }[]; deck: { name: string; value: string }[];
+  battery: string; note: string; sure: 'high' | 'medium' | 'low'; verified: string | null; proton: string | null; model: 'any' | 'lcd' | 'oled'; at: string }
+export const deckOf = (t: { data?: unknown } | null | undefined, model: 'any' | 'lcd' | 'oled' = 'any'): DeckInfo | null =>
+  ((t?.data ?? null) as { deck_ai?: Partial<Record<string, DeckInfo>> } | null)?.deck_ai?.[model] ?? null;
+/** The mark in lists for a Steam Deck game that was checked: Deck 60 / 40 / 30 (the steady frame rate). */
+export function DeckPill({ t, on, model, platform }: { t: { data?: unknown } | null | undefined; on: boolean; model?: 'any' | 'lcd' | 'oled'; platform?: string | null }) {
+  const d = on && platform === 'steam-deck' ? deckOf(t, model ?? 'any') : null;
+  if (!d) return null;
+  return <> <span className={'deck-pill f' + d.best} title={d.best ? 'Holds ' + d.best + ' FPS on Steam Deck' : 'Doesn’t run well on Steam Deck'}>{d.best ? 'Deck ' + d.best : 'Deck ✗'}</span></>;
+}

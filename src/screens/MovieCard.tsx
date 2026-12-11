@@ -5,10 +5,10 @@ import { DROPPED_COLOR, PICK_TIERS, TIERS, displayScore, imdbColor, metascoreCol
 import { needsRefresh, diffOverrides, latestLog, localDay, withLocalDay, longDate, metacriticSearch, merged, money, nextPosition, parseNum, releaseText, runtimeText, addonOf } from '../lib/logic';
 import { shortCountries } from '../lib/logic';
 import {
-  type Owned, checkBookContent, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
+  type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
 } from '../lib/remote';
 import ScoreRing from '../components/ScoreRing';
-import { bookContentOf, type BookContent } from '../components/Rows';
+import { bookContentOf, deckOf, type BookContent, type DeckInfo } from '../components/Rows';
 import DateField from '../components/DateField';
 import SafeRange from '../components/SafeRange';
 import Overview from '../components/Overview';
@@ -187,6 +187,11 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   const take = viewPast ? pastSel : runNow ? null : last;
   const score = take ? take.score : null;
 
+  // AI checks (Steam Deck / book content): state lives above the loading return — hooks must run on every render
+  const [deckNow, setDeckNow] = useState<DeckInfo | null>(null);
+  const [deckBusy, setDeckBusy] = useState(false);
+  const [contentNow, setContentNow] = useState<BookContent | null>(null);
+  const [contentBusy, setContentBusy] = useState(false);
   if (!item || !t) return <div className="card-screen"><div className="card-loading">{error || 'Loading…'}</div></div>;
 
   const changed = async () => { await reload(); onChanged(); };
@@ -387,9 +392,14 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   const toggleDidntFinish = () => { if (!last) return; const l = last, v = !l.dropped; optimistic(() => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, dropped: v } : x))), () => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, dropped: !v } : x))), () => updateLog(l.id, { dropped: v })); };
   const toggleNext = () => { const v = !item.up_next; optimistic(() => setItem({ ...item, up_next: v }), () => setItem({ ...item, up_next: !v }), () => updateItem(item.id, { up_next: v, position: backlogCount })); };
 
+  // Steam Deck check (games on Deck, with the setting on): asked once per Deck model, kept on the game
+  const askDeck = async (again: boolean) => {
+    setDeckBusy(true);
+    try { setDeckNow(await checkDeck(item.id, settings.deckModel ?? 'any', again)); onChanged?.(); }
+    catch (e) { setError((e as Error).message || 'Couldn’t check. Try again.'); }
+    finally { setDeckBusy(false); }
+  };
   // Content check (books, with the setting on): asked once, kept on the book
-  const [contentNow, setContentNow] = useState<BookContent | null>(null);
-  const [contentBusy, setContentBusy] = useState(false);
   const checkContent = async (again: boolean) => {
     setContentBusy(true);
     try { setContentNow(await checkBookContent(item.id, again)); onChanged?.(); }
@@ -691,6 +701,40 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
               if (patch.overrides) updateItem(item.id, { overrides: patch.overrides } as never).then(onChanged).catch(() => undefined);
               else if (!!patch.steam_complete !== !!was.steam_complete || (patch.steam_appid ?? null) !== (was.steam_appid ?? null)) onChanged(); }} />
         )}
+        {/* Steam Deck: how it runs (AI, by button) — for the playthrough shown, when it's on Steam Deck and the setting is on */}
+        {game && settings.deckCheck && (() => {
+          const sel = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null;
+          const plat = (sel as { platform?: string | null } | null)?.platform ?? (!runNow && last ? (last as { platform?: string | null }).platform : null) ?? (item as { platform?: string | null }).platform;
+          if (plat !== 'steam-deck') return null;
+          const model = settings.deckModel ?? 'any';
+          const d = deckNow?.model === model ? deckNow : deckOf(t, model);
+          const FPS = ['60', '40', '30'] as const;
+          return (
+            <section className="card stack">
+              <span className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="h2">Steam Deck{model !== 'any' ? ' · ' + model.toUpperCase() : ''}</span>
+                {d && <span className="row" style={{ gap: 6 }}>{d.verified && <span className="pill" style={{ background: 'var(--surface2)' }}>{d.verified}</span>}{d.proton && <span className="pill" style={{ background: 'var(--surface2)' }}>ProtonDB {d.proton}</span>}</span>}
+              </span>
+              {!d ? <button className="btn" disabled={deckBusy} onClick={() => askDeck(false)}>{deckBusy ? 'Checking…' : 'Check FPS and settings'}</button> : <>
+                <div className="stack-sm">
+                  <span className="muted small">Stable frame rate</span>
+                  <div className="deck-fps">{FPS.map((f) => (
+                    <div key={f} className={(d.best === Number(f) ? 'best ' : '') + d.fps[f]}>
+                      <b>{f}</b><span className="tiny muted">{d.best === Number(f) ? 'best pick' : d.fps[f] === 'yes' ? 'works' : d.fps[f] === 'maybe' ? 'with dips' : 'no'}</span>
+                    </div>))}</div>
+                  {d.best === 0 && <span className="small">Doesn’t run well on Steam Deck.</span>}
+                </div>
+                {d.game.length > 0 && <div className="stack-sm"><span className="muted small">In the game{d.best ? ' · for ' + d.best + ' FPS' : ''}</span><div className="deck-table">{d.game.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}</div></div>}
+                {(d.deck.length > 0 || d.battery) && <div className="stack-sm"><span className="muted small">Deck quick menu</span><div className="deck-table">{d.deck.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}{d.battery && <div><span>Battery</span><span>{d.battery}</span></div>}</div></div>}
+                {d.note && <span className="small muted">{d.note}</span>}
+                <span className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="tiny muted">AI with web search · {d.sure === 'high' ? 'sure' : d.sure === 'medium' ? 'fairly sure' : 'not sure'} · may be wrong</span>
+                  <button className="link small" disabled={deckBusy} onClick={() => askDeck(true)}>{deckBusy ? 'Checking…' : 'Check again'}</button>
+                </span>
+              </>}
+            </section>
+          );
+        })()}
         {/* Lower part (details, collection, viewings, AI) appears in one piece once the full card is loaded */}
         {!full ? <div className="card-wait" aria-live="polite"><span className="spinner" aria-hidden="true" /><span className="sr">Loading</span></div> : (
         <div className="card-lower shown">

@@ -100,6 +100,14 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
             <span className="stack-sm grow"><strong>Content check for books</strong><span className="muted small">A button in the book’s card: the AI says if there are sex scenes and other heavy content. Books with sex scenes get an 18+ or 16+ mark in your lists</span></span>
             <span className={'switch' + (s.bookContent ? ' on' : '')}><span /></span>
           </button>
+          <button className="switch-row flat" role="switch" aria-checked={!!s.deckCheck} onClick={() => set({ deckCheck: !s.deckCheck })}>
+            <span className="stack-sm grow"><strong>Steam Deck settings for games</strong><span className="muted small">A button in the card of a game you play on Steam Deck: the AI says if it holds 60, 40 or 30 FPS and the settings for it. Checked games get a Deck 60 / 40 / 30 mark in your lists</span></span>
+            <span className={'switch' + (s.deckCheck ? ' on' : '')}><span /></span>
+          </button>
+          {s.deckCheck && <div className="stack-sm">
+            <span className="muted small">Your Steam Deck</span>
+            <div className="seg">{([['any', 'Steam Deck'], ['lcd', 'LCD'], ['oled', 'OLED']] as const).map(([k, l]) => <button key={k} className={(s.deckModel ?? 'any') === k ? 'on' : ''} onClick={() => set({ deckModel: k })}>{l}</button>)}</div>
+          </div>}
           {/* push notifications on this phone */}
           <button className="switch-row flat" role="switch" aria-checked={pushOn} disabled={pushBusy} onClick={async () => {
             setPushBusy(true); setPushNote('');

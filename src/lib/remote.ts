@@ -156,6 +156,14 @@ export async function checkBookContent(libraryId: string, again = false): Promis
   return data.content;
 }
 
+/** Steam Deck check of a game (AI): asked once per Deck model, kept on the game; again = ask anew. */
+export async function checkDeck(libraryId: string, model: 'any' | 'lcd' | 'oled', again = false): Promise<import('../components/Rows').DeckInfo> {
+  const { data, error } = await supabase.functions.invoke('ask', { body: { mode: 'deck', libraryId, text: { again, model } } });
+  if (error) throw await fnError(error);
+  if (data?.error) throw new Error(data.error);
+  return data.deck;
+}
+
 export interface Owned { id: string; status: Status | string; up_next: boolean; tier?: string | null; score?: number | null; dropped?: boolean }
 
 /** Your copies of these titles, with the rating of the latest viewing. */
