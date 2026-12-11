@@ -8,7 +8,7 @@ import {
   type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
 } from '../lib/remote';
 import ScoreRing from '../components/ScoreRing';
-import { bookContentOf, deckOf, type BookContent, type DeckInfo } from '../components/Rows';
+import { bookContentOf, deckOf, deckSet, type BookContent, type DeckInfo } from '../components/Rows';
 import DateField from '../components/DateField';
 import SafeRange from '../components/SafeRange';
 import Overview from '../components/Overview';
@@ -190,6 +190,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   // AI checks (Steam Deck / book content): state lives above the loading return — hooks must run on every render
   const [deckNow, setDeckNow] = useState<DeckInfo | null>(null);
   const [deckBusy, setDeckBusy] = useState(false);
+  const [deckF, setDeckF] = useState<'60' | '40' | '30' | null>(null);
   const [contentNow, setContentNow] = useState<BookContent | null>(null);
   const [contentBusy, setContentBusy] = useState(false);
   if (!item || !t) return <div className="card-screen"><div className="card-loading">{error || 'Loading…'}</div></div>;
@@ -702,13 +703,17 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
               else if (!!patch.steam_complete !== !!was.steam_complete || (patch.steam_appid ?? null) !== (was.steam_appid ?? null)) onChanged(); }} />
         )}
         {/* Steam Deck: how it runs (AI, by button) — for the playthrough shown, when it's on Steam Deck and the setting is on */}
-        {game && settings.deckCheck && (() => {
+        {game && settings.deckCheck !== false && (() => {
           const sel = runSel !== 'now' ? logs.find((x) => x.id === runSel) : null;
           const plat = (sel as { platform?: string | null } | null)?.platform ?? (!runNow && last ? (last as { platform?: string | null }).platform : null) ?? (item as { platform?: string | null }).platform;
           if (plat !== 'steam-deck') return null;
           const model = settings.deckModel ?? 'any';
           const d = deckNow?.model === model ? deckNow : deckOf(t, model);
           const FPS = ['60', '40', '30'] as const;
+          // the frame rate whose settings are shown: the one you tapped, else the best pick
+          const pickable = d ? FPS.filter((f) => deckSet(d, f)) : [];
+          const shownF = deckF && pickable.includes(deckF) ? deckF : (d && pickable.includes(String(d.best) as '60') ? (String(d.best) as '60') : pickable[0]);
+          const set = d && shownF ? deckSet(d, shownF) : null;
           return (
             <section className="card stack">
               <span className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -718,14 +723,18 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
               {!d ? <button className="btn" disabled={deckBusy} onClick={() => askDeck(false)}>{deckBusy ? 'Checking…' : 'Check FPS and settings'}</button> : <>
                 <div className="stack-sm">
                   <span className="muted small">Stable frame rate</span>
-                  <div className="deck-fps">{FPS.map((f) => (
-                    <div key={f} className={(d.best === Number(f) ? 'best ' : '') + d.fps[f]}>
-                      <b>{f}</b><span className="tiny muted">{d.best === Number(f) ? 'best pick' : d.fps[f] === 'yes' ? 'works' : d.fps[f] === 'maybe' ? 'with dips' : 'no'}</span>
-                    </div>))}</div>
+                  <div className="deck-fps">{FPS.map((f) => {
+                    const has = !!deckSet(d, f), on = shownF === f;
+                    return (
+                      <button key={f} type="button" disabled={!has} onClick={() => setDeckF(f)} className={(on ? 'on ' : '') + d.fps[f]}>
+                        <b>{f}</b><span className="tiny muted">{d.best === Number(f) ? 'best pick' : d.fps[f] === 'yes' ? 'works' : d.fps[f] === 'maybe' ? 'with dips' : 'no'}</span>
+                      </button>);
+                  })}</div>
                   {d.best === 0 && <span className="small">Doesn’t run well on Steam Deck.</span>}
                 </div>
-                {d.game.length > 0 && <div className="stack-sm"><span className="muted small">In the game{d.best ? ' · for ' + d.best + ' FPS' : ''}</span><div className="deck-table">{d.game.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}</div></div>}
-                {(d.deck.length > 0 || d.battery) && <div className="stack-sm"><span className="muted small">Deck quick menu</span><div className="deck-table">{d.deck.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}{d.battery && <div><span>Battery</span><span>{d.battery}</span></div>}</div></div>}
+                {set && set.game.length > 0 && <div className="stack-sm"><span className="muted small">In the game · for {shownF} FPS</span><div className="deck-table">{set.game.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}</div></div>}
+                {set && (set.deck.length > 0 || set.battery) && <div className="stack-sm"><span className="muted small">Deck quick menu</span><div className="deck-table">{set.deck.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}{set.battery && <div><span>Battery</span><span>{set.battery}</span></div>}</div></div>}
+                {d.best !== 0 && FPS.some((f) => d.fps[f] !== 'no' && !deckSet(d, f)) && <span className="tiny muted">Settings for the other frame rates come with “Check again”.</span>}
                 {d.note && <span className="small muted">{d.note}</span>}
                 <span className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="tiny muted">AI with web search · {d.sure === 'high' ? 'sure' : d.sure === 'medium' ? 'fairly sure' : 'not sure'} · may be wrong</span>

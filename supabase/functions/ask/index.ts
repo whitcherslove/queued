@@ -69,11 +69,14 @@ Deno.serve(async (req) => {
       const which = model === 'oled' ? 'Steam Deck OLED (90 Hz screen, a bit better battery)' : model === 'lcd' ? 'Steam Deck LCD (60 Hz screen)' : 'Steam Deck (LCD; say if OLED differs)';
       const sys = `You help people set up PC games on the ${which}. Game: "${t.title}"${t.year ? ' (' + t.year + ')' : ''}.${verified ? ' Valve rates it ' + verified + ' on Deck.' : ''}${proton ? ' ProtonDB tier: ' + proton + '.' : ''}
 Look up real Deck reports (ShareDeck, ProtonDB, Steam Deck forums, Deck reviewers) for the latest version of the game. If you don't really know how it runs, say "unknown".
-Return only JSON: {"fps": {"60": "yes" | "no" | "maybe", "40": "yes" | "no" | "maybe", "30": "yes" | "no" | "maybe"}, "best": 60 | 40 | 30 | 0, "game": [{"name": string, "value": string}], "deck": [{"name": string, "value": string}], "battery": string, "note": string, "sure": "high" | "medium" | "low"}
+Return only JSON: {"fps": {"60": "yes" | "no" | "maybe", "40": "yes" | "no" | "maybe", "30": "yes" | "no" | "maybe"}, "best": 60 | 40 | 30 | 0,
+ "sets": {"60": {"game": [{"name": string, "value": string}], "deck": [{"name": string, "value": string}], "battery": string}, "40": {...}, "30": {...}}, "note": string, "sure": "high" | "medium" | "low"}
 - fps: can it hold that frame rate steadily (not average) with sensible settings. best: the one to choose (0 = it doesn't run well).
-- game: up to 6 in-game settings for the best choice (preset, upscaling and its mode, the heaviest options to lower or turn off).
-- deck: up to 4 Steam Deck quick-menu settings (frame limit, refresh rate, TDP limit, half-rate shading, scaling filter) — only ones that matter.
-- battery: rough play time with those settings, like "about 2.5 h". note: one short sentence on what to watch out for (a heavy area, a known issue, a fix). Plain words.`;
+- sets: settings for EACH frame rate that isn't "no" (leave out the "no" ones):
+  game: up to 6 in-game settings for that frame rate (preset, upscaling and its mode, the heaviest options to lower or turn off);
+  deck: up to 4 Steam Deck quick-menu settings (frame limit, refresh rate, TDP limit, half-rate shading, scaling filter) — only ones that matter;
+  battery: rough play time with those settings, like "about 2.5 h".
+- note: one short sentence on what to watch out for (a heavy area, a known issue, a fix). Plain words.`;
       const body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: 'How should I set it up?' }] }], tools: [{ google_search: {} }] };
       const m1 = Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash', m2 = Deno.env.get('GEMINI_FALLBACK_MODEL') || 'gemini-3.5-flash-lite';
       let out: string; try { out = await gemini(m1, body); } catch { out = await gemini(m2, body); }
@@ -83,9 +86,14 @@ Return only JSON: {"fps": {"60": "yes" | "no" | "maybe", "40": "yes" | "no" | "m
       const yn = (v: unknown) => (['yes', 'no', 'maybe'].includes(String(v)) ? String(v) : 'maybe');
       const pairs = (v: unknown, n: number) => (Array.isArray(v) ? v : []).map((x: any) => ({ name: String(x?.name ?? '').slice(0, 40), value: String(x?.value ?? '').slice(0, 60) })).filter((x) => x.name && x.value).slice(0, n);
       const best = [60, 40, 30, 0].includes(Number(j.best)) ? Number(j.best) : 0;
+      const fps = { 60: yn(j.fps?.['60']), 40: yn(j.fps?.['40']), 30: yn(j.fps?.['30']) } as Record<string, string>;
+      const sets: Record<string, { game: { name: string; value: string }[]; deck: { name: string; value: string }[]; battery: string }> = {};
+      ['60', '40', '30'].forEach((f) => {
+        const x = j.sets?.[f] ?? (Number(f) === best ? j : null);   // (an answer in the old shape: the settings are for the best pick)
+        if (x && fps[f] !== 'no') sets[f] = { game: pairs(x.game, 6), deck: pairs(x.deck, 4), battery: String(x.battery ?? '').slice(0, 40) };
+      });
       const deck = {
-        fps: { 60: yn(j.fps?.['60']), 40: yn(j.fps?.['40']), 30: yn(j.fps?.['30']) }, best,
-        game: pairs(j.game, 6), deck: pairs(j.deck, 4), battery: String(j.battery ?? '').slice(0, 40), note: String(j.note ?? '').slice(0, 300),
+        fps, best, sets, note: String(j.note ?? '').slice(0, 300),
         sure: ['high', 'medium', 'low'].includes(String(j.sure)) ? String(j.sure) : 'low', verified, proton, model, at: new Date().toISOString()
       };
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);

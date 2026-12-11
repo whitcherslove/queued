@@ -13,7 +13,7 @@ import ScoreRing from '../components/ScoreRing';
 import { useBackLayer } from '../lib/back';
 import { useLongPress } from '../lib/longpress';
 import { useDragReorder } from '../lib/drag';
-import { GripIcon, Metascore, Poster, SexPill, DeckPill } from '../components/Rows';
+import { GripIcon, Metascore, Poster, SexPill } from '../components/Rows';
 import { ChevBtn, IconBack, IconMenu, IconSearch, ReplayIcon } from '../components/Icons';
 import { DROPPED_COLOR, TIERS } from '../lib/scores';
 import { movieState } from '../lib/movie';
@@ -403,7 +403,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
       <button className="row-main" {...longPress(it.id)} onPointerDown={() => { if (isTv) prefetchShowCard(it.id, it.title_id); }} onClick={() => !edit && setSheet(it)}>
         <Poster t={it.title} w={56} h={84}></Poster>
         <span className="row-text">
-          <span className="row-title">{it.title.title}{isGame && <AddonPill t={it.title} />}{isGame && <DeckPill t={it.title} on={!!settings.deckCheck} model={settings.deckModel} platform={(it as { platform?: string | null }).platform} />}{isBook && <SexPill t={it.title} on={!!settings.bookContent} />}{isGame && it.platinum && <Platinum size={15} />}{isGame && it.steam_complete && <SteamPerfect size={15} />}</span>
+          <span className="row-title">{it.title.title}{isGame && <AddonPill t={it.title} />}{isBook && <SexPill t={it.title} on={!!settings.bookContent} />}{isGame && it.platinum && <Platinum size={15} />}{isGame && it.steam_complete && <SteamPerfect size={15} />}</span>
           <span className="row-meta">{it.status === 'dropped' && <span className="pill" style={{ background: DROPPED_COLOR, color: '#fff' }}>Dropped</span>}{isGame ? <><PlatformIcon k={(it as GameItem).platform} /><span className="dot-sep">·</span>{gameMeta(it)}</> : isBook ? <><FormatIcon f={(it as BookItem).format} /><span className="dot-sep">·</span>{bookMeta(it)}</> : isTv ? scopeLabel(planOf(it), it.title) : [releaseText(it.title.release_date, it.title.year), runtimeText(it.title.runtime)].filter(Boolean).join(' · ')}{isGame && (it as GameItem).coop && <CoopIcon />}{it.rewatch && <RewIcon />}</span>
           <span className="row-meta">{isBook ? <BookRating t={it.title} /> : <Metascore v={it.title.metascore} size="sm" game={isGame} />}</span>
         </span>
@@ -443,7 +443,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
         <button className="row-main" {...longPress(it.id)} onClick={() => setSheet(it)}>
           <Poster t={it.title} w={56} h={84} />
           <span className="row-text">
-            <span className="row-title">{it.title.title}{isGame && <AddonPill t={it.title} />}{isGame && <DeckPill t={it.title} on={!!settings.deckCheck} model={settings.deckModel} platform={(it as { platform?: string | null }).platform} />}{isBook && <SexPill t={it.title} on={!!settings.bookContent} />}{isGame && it.platinum && <Platinum size={15} />}{isGame && it.steam_complete && <SteamPerfect size={15} />}{s2.isNew && <> <span className="new-pill">NEW</span></>}</span>
+            <span className="row-title">{it.title.title}{isGame && <AddonPill t={it.title} />}{isBook && <SexPill t={it.title} on={!!settings.bookContent} />}{isGame && it.platinum && <Platinum size={15} />}{isGame && it.steam_complete && <SteamPerfect size={15} />}{s2.isNew && <> <span className="new-pill">NEW</span></>}</span>
             <span className="row-meta">{s2.line}{it.rewatch && <RewIcon />}</span>
             {s2.bar && <span className="row-meta"><span className="mini-bar w72"><span style={{ width: p.pct + '%' }} /></span><strong className="tiny">{p.pct}%</strong></span>}
           </span>
@@ -494,7 +494,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
         <button className="row-main" {...longPress(l.id)} onClick={() => !edit && setSheet(l.library)}>
           <Poster t={t} w={56} h={84}>{settings.posterScore && <span className="poster-ring"><ScoreRing value={lScore} scale={settings.scale} size={24} fontSize={9} /></span>}</Poster>
           <span className="row-text">
-            <span className="row-title">{t.title}{isGame && <AddonPill t={t} />}{isGame && <DeckPill t={t} on={!!settings.deckCheck} model={settings.deckModel} platform={(l as { platform?: string | null }).platform ?? (l.library as { platform?: string | null }).platform} />}{isBook && <SexPill t={t} on={!!settings.bookContent} />}{isGame && l.library.platinum && <Platinum size={15} />}{isGame && l.library.steam_complete && <SteamPerfect size={15} />}</span>
+            <span className="row-title">{t.title}{isGame && <AddonPill t={t} />}{isBook && <SexPill t={t} on={!!settings.bookContent} />}{isGame && l.library.platinum && <Platinum size={15} />}{isGame && l.library.steam_complete && <SteamPerfect size={15} />}</span>
             <span className="row-meta">{isGame ? <><PlatformIcon k={(l as GameLog).platform ?? (l.library as GameItem).platform} /><span className="dot-sep">·</span>{gameMeta(l.library)}</> : isBook ? <><FormatIcon f={(l as GameLog & { format?: string | null }).format ?? (l.library as BookItem).format} /><span className="dot-sep">·</span>{bookMeta(l.library)}</> : isTv ? scopeLabel(logSeasons(l), t) : [releaseText(t.release_date, t.year), runtimeText(t.runtime)].filter(Boolean).join(' · ')}{isGame && (l as GameLog).coop && <CoopIcon />}{settings.listMetascore && <Metascore v={t.metascore} size="sm" game={isGame} />}</span>
             {l.dropped ? <span className="pill" style={{ background: DROPPED_COLOR, color: '#fff' }}>Dropped{tr ? ' · ' + tr.label : ''}</span> : tr ? <span className="pill" style={{ background: tr.color, color: '#17161A' }}>{tr.label}</span> : isTv && <span className="pill" style={{ background: 'var(--surface2)', color: 'var(--muted)' }}>Not rated</span>}
           </span>
@@ -787,7 +787,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
                   <button className="row-main" {...longPress(it.id)} onClick={() => setSheet(it)}>
                     <Poster t={it.title} w={56} h={84} />
                     <span className="row-text">
-                      <span className="row-title">{it.title.title}{isGame && <AddonPill t={it.title} />}{isGame && <DeckPill t={it.title} on={!!settings.deckCheck} model={settings.deckModel} platform={(it as { platform?: string | null }).platform} />}{isBook && <SexPill t={it.title} on={!!settings.bookContent} />}{isGame && it.platinum && <Platinum size={15} />}{isGame && it.steam_complete && <SteamPerfect size={15} />}</span>
+                      <span className="row-title">{it.title.title}{isGame && <AddonPill t={it.title} />}{isBook && <SexPill t={it.title} on={!!settings.bookContent} />}{isGame && it.platinum && <Platinum size={15} />}{isGame && it.steam_complete && <SteamPerfect size={15} />}</span>
                       <span className="row-meta">{isBook ? <><FormatIcon f={(it as BookItem).format} /><span className="dot-sep">·</span>{bookMeta(it)}</> : <><PlatformIcon k={(it as GameItem).platform} /><span className="dot-sep">·</span>{gameMeta(it)}</>}{(it as GameItem).coop && <CoopIcon />}{it.rewatch && <RewIcon />}</span>
                       <span className="row-meta"><span className="mini-bar w72"><span style={{ width: ((it as GameItem & { progress?: number | null }).progress ?? 0) + '%' }} /></span><strong className="tiny">{(it as GameItem & { progress?: number | null }).progress ?? 0}%</strong></span>
                     </span>
