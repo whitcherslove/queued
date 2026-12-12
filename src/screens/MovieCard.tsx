@@ -736,7 +736,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
                   const has = !!deckSet(d, f), on = shownF === f, st = d.fps[f];
                   return (
                     <button key={f} type="button" disabled={!has} onClick={() => setDeckF(f)} className={(on ? 'on ' : '') + st} aria-pressed={on}>
-                      <b>{f}</b><span className="tiny muted deck-unit">FPS</span>
+                      <span className="deck-num"><b>{f}</b><span className="tiny muted deck-unit">FPS</span></span>
                       <span className={'tiny deck-st ' + st}>{st === 'yes' ? 'works' : st === 'maybe' ? 'with dips' : 'no'}</span>
                       {d.best === Number(f) && <span className="tiny deck-best">★ best</span>}
                     </button>);
