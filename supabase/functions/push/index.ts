@@ -44,9 +44,24 @@ const PLAT: Record<string, string> = { ps5: 'PS5', ps4: 'PS4', ps3: 'PS3', ps2: 
 const FMT: Record<string, string> = { paper: 'Paper', ebook: 'E-book', audio: 'Audiobook' };
 const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const b64url = (x: string) => btoa(unescape(encodeURIComponent(x))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-async function tgCall(method: string, payload: unknown) {
-  const r = await fetch(`https://api.telegram.org/bot${env('TELEGRAM_BOT_TOKEN')}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-  return r.json().catch(() => ({ ok: false }));
+/** One Telegram call. A dropped connection or a Telegram hiccup (5xx, "too many requests") is tried again up to 3 times;
+ *  it never throws, and the bot's token never ends up in an error or a log. */
+async function tgCall(method: string, payload: unknown, tries = 4): Promise<any> {
+  const token = env('TELEGRAM_BOT_TOKEN');
+  const clean = (m: string) => m.split(token).join('[bot]');
+  let last = 'no answer';
+  for (let attempt = 0; attempt < tries; attempt++) {
+    if (attempt) await new Promise((ok) => setTimeout(ok, [0, 1000, 2000, 4000][attempt]));
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(8000) });
+      const j = await r.json().catch(() => ({ ok: false, description: 'HTTP ' + r.status }));
+      if (j.ok || (r.status < 500 && r.status !== 429)) return j;          // done, or a real "no" (bad chat, bad photo) — no point retrying
+      last = String(j.description ?? 'HTTP ' + r.status);
+      const wait = Number(j.parameters?.retry_after ?? 0);
+      if (wait > 0 && wait <= 10) await new Promise((ok) => setTimeout(ok, wait * 1000));
+    } catch (e) { last = clean(String((e as Error)?.message ?? e)); }     // couldn't reach Telegram: try again
+  }
+  return { ok: false, description: last };
 }
 async function telegramPost(db: any, id: string) {
   if (!env('TELEGRAM_BOT_TOKEN')) return { skipped: 'no bot token' };
@@ -121,7 +136,7 @@ async function telegramPost(db: any, id: string) {
       await db.from('tg_posts').update({ tier: a.tier }).eq('activity_id', id).eq('chat_id', chat_id);
       out.push({ chat_id, edited: !!r.ok }); continue;
     }
-    let r = photo ? await tgCall('sendPhoto', { chat_id, photo, caption, parse_mode: 'HTML' }) : { ok: false };
+    let r = photo ? await tgCall('sendPhoto', { chat_id, photo, caption, parse_mode: 'HTML' }, 2) : { ok: false };   // the picture: two tries, then text
     if (!r.ok) r = await tgCall('sendMessage', { chat_id, text: caption, parse_mode: 'HTML' });   // the picture failed → text only
     if (r.ok) await db.from('tg_posts').upsert({ activity_id: id, chat_id, message_id: r.result.message_id, tier: a.tier });
     else if (/kicked|not a member|chat not found/i.test(String(r.description))) await db.from('tg_groups').update({ active: false }).eq('chat_id', chat_id);
