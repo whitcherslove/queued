@@ -8,7 +8,7 @@ import {
   type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
 } from '../lib/remote';
 import ScoreRing from '../components/ScoreRing';
-import { bookContentOf, deckOf, deckSet, type BookContent, type DeckInfo } from '../components/Rows';
+import { bookContentOf, deckOf, deckRates, deckSet, type BookContent, type DeckInfo } from '../components/Rows';
 import DateField from '../components/DateField';
 import SafeRange from '../components/SafeRange';
 import Overview from '../components/Overview';
@@ -190,7 +190,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   // AI checks (Steam Deck / book content): state lives above the loading return — hooks must run on every render
   const [deckNow, setDeckNow] = useState<DeckInfo | null>(null);
   const [deckBusy, setDeckBusy] = useState(false);
-  const [deckF, setDeckF] = useState<'60' | '40' | '30' | null>(null);
+  const [deckF, setDeckF] = useState<string | null>(null);
   const [deckOpen, setDeckOpen] = useState(false);   // folded, like the Steam card; open right after a check
   const [contentNow, setContentNow] = useState<BookContent | null>(null);
   const [contentBusy, setContentBusy] = useState(false);
@@ -710,10 +710,10 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
           if (plat !== 'steam-deck') return null;
           const model = settings.deckModel ?? 'any';
           const d = deckNow?.model === model ? deckNow : deckOf(t, model);
-          const FPS = ['60', '40', '30'] as const;
+          const FPS = d ? deckRates(d) : ['60', '40', '30'];
           // the frame rate whose settings are shown: the one you tapped, else the best pick
           const pickable = d ? FPS.filter((f) => deckSet(d, f)) : [];
-          const shownF = deckF && pickable.includes(deckF) ? deckF : (d && pickable.includes(String(d.best) as '60') ? (String(d.best) as '60') : pickable[0]);
+          const shownF = deckF && pickable.includes(deckF) ? deckF : (d && pickable.includes(String(d.best)) ? String(d.best) : pickable[0]);
           const set = d && shownF ? deckSet(d, shownF) : null;
           // one line with the main settings for the shown frame rate (for the folded card)
           const sum = set ? [...set.game.filter((x) => /preset|quality|upscal|fsr|dlss|xess/i.test(x.name)).slice(0, 2).map((x) => x.value), ...set.deck.filter((x) => /tdp/i.test(x.name)).map((x) => x.value), set.battery].filter(Boolean).join(' · ') : '';
@@ -724,22 +724,25 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
               onClick: (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('button, a, input')) return; tog(); },
               onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' && e.target === e.currentTarget) tog(); } } : {})}>
               <div className="row nowrap" style={{ alignItems: 'center' }}>
-                <span className="h2 grow">Steam Deck{model !== 'any' ? ' · ' + model.toUpperCase() : ''}</span>
-                {d?.verified && <span className={'deck-badge ' + (VER[d.verified] ?? 'none')}>{d.verified}</span>}
-                {d?.proton && <span className={'deck-badge proton-' + d.proton}>ProtonDB {d.proton}</span>}
+                <span className="h2 grow">Steam Deck</span>
                 {d && <button className="icon-btn sm" aria-label={deckOpen ? 'Less' : 'More'} onClick={tog}><ChevBtn open={deckOpen} size={28} /></button>}
               </div>
+              {(d?.verified || d?.proton) && <div className="deck-badges">
+                {d.verified && <span className={'deck-badge ' + (VER[d.verified] ?? 'none')}>{d.verified}</span>}
+                {d.proton && <span className={'deck-badge proton-' + d.proton}>ProtonDB {d.proton}</span>}
+              </div>}
               {!d ? <button className="btn" disabled={deckBusy} onClick={() => askDeck(false)}>{deckBusy ? 'Checking…' : 'Check FPS and settings'}</button> : <>
-                <div className="deck-fps">{FPS.map((f) => {
+                <div className="deck-fps" style={{ gridTemplateColumns: `repeat(${FPS.length}, minmax(0, 1fr))` }}>{FPS.map((f) => {
                   const has = !!deckSet(d, f), on = shownF === f, st = d.fps[f];
                   return (
                     <button key={f} type="button" disabled={!has} onClick={() => setDeckF(f)} className={(on ? 'on ' : '') + st} aria-pressed={on}>
-                      <b>{f}</b>
+                      <b>{f}</b><span className="tiny muted deck-unit">FPS</span>
                       <span className={'tiny deck-st ' + st}>{st === 'yes' ? 'works' : st === 'maybe' ? 'with dips' : 'no'}</span>
                       {d.best === Number(f) && <span className="tiny deck-best">★ best</span>}
                     </button>);
                 })}</div>
                 {d.best === 0 && <span className="small">Doesn’t run well on Steam Deck.</span>}
+                {model === 'oled' && !d.rates && <span className="tiny muted">“Check again” adds the OLED steps: 90 and 45 FPS.</span>}
                 {!deckOpen && sum && <span className="small muted">{sum}</span>}
                 {deckOpen && <>
                   {set && set.game.length > 0 && <div className="stack-sm"><span className="muted small">In the game · for {shownF} FPS</span><div className="deck-table">{set.game.map((x) => <div key={x.name}><span>{x.name}</span><span>{x.value}</span></div>)}</div></div>}

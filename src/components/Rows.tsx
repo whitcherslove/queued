@@ -42,11 +42,13 @@ export function SexPill({ t, on }: { t: { data?: unknown } | null | undefined; o
 
 /** How a game runs on Steam Deck (AI, with Valve's status and ProtonDB): kept on the game per Deck model. */
 export interface DeckSet { game: { name: string; value: string }[]; deck: { name: string; value: string }[]; battery: string }
-export interface DeckInfo { fps: Record<'60' | '40' | '30', 'yes' | 'no' | 'maybe'>; best: 60 | 40 | 30 | 0; sets?: Partial<Record<'60' | '40' | '30', DeckSet>>;
+export interface DeckInfo { rates?: string[]; fps: Record<string, 'yes' | 'no' | 'maybe'>; best: number; sets?: Partial<Record<string, DeckSet>>;   // rates: 60/40/30, or 90/60/45/30 for OLED
   game?: DeckSet['game']; deck?: DeckSet['deck']; battery?: string;   // older answers: one set, for the best pick
   note: string; sure: 'high' | 'medium' | 'low'; verified: string | null; proton: string | null; model: 'any' | 'lcd' | 'oled'; at: string }
 export const deckOf = (t: { data?: unknown } | null | undefined, model: 'any' | 'lcd' | 'oled' = 'any'): DeckInfo | null =>
   ((t?.data ?? null) as { deck_ai?: Partial<Record<string, DeckInfo>> } | null)?.deck_ai?.[model] ?? null;
 /** The settings for one frame rate (older answers only have the best pick's). */
-export const deckSet = (d: DeckInfo, f: '60' | '40' | '30'): DeckSet | null =>
+export const deckSet = (d: DeckInfo, f: string): DeckSet | null =>
   d.sets?.[f] ?? (String(d.best) === f && (d.game || d.deck) ? { game: d.game ?? [], deck: d.deck ?? [], battery: d.battery ?? '' } : null);
+/** The frame rates an answer covers (older answers: 60 / 40 / 30). */
+export const deckRates = (d: DeckInfo): string[] => (d.rates?.length ? d.rates : ['60', '40', '30']);

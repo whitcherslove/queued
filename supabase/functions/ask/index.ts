@@ -66,11 +66,14 @@ Deno.serve(async (req) => {
           proton = pd?.tier && pd.tier !== 'pending' ? String(pd.tier) : null;
         } catch { /* no tier */ }
       }
+      // the frame rates to weigh: OLED's 90 Hz screen makes 90 and 45 the natural steps; LCD (60 Hz) has 60 / 40 (at 40 Hz) / 30
+      const RATES = model === 'oled' ? ['90', '60', '45', '30'] : ['60', '40', '30'];
       const which = model === 'oled' ? 'Steam Deck OLED (90 Hz screen, a bit better battery)' : model === 'lcd' ? 'Steam Deck LCD (60 Hz screen)' : 'Steam Deck (LCD; say if OLED differs)';
       const sys = `You help people set up PC games on the ${which}. Game: "${t.title}"${t.year ? ' (' + t.year + ')' : ''}.${verified ? ' Valve rates it ' + verified + ' on Deck.' : ''}${proton ? ' ProtonDB tier: ' + proton + '.' : ''}
 Look up real Deck reports (ShareDeck, ProtonDB, Steam Deck forums, Deck reviewers) for the latest version of the game. If you don't really know how it runs, say "unknown".
-Return only JSON: {"fps": {"60": "yes" | "no" | "maybe", "40": "yes" | "no" | "maybe", "30": "yes" | "no" | "maybe"}, "best": 60 | 40 | 30 | 0,
- "sets": {"60": {"game": [{"name": string, "value": string}], "deck": [{"name": string, "value": string}], "battery": string}, "40": {...}, "30": {...}}, "note": string, "sure": "high" | "medium" | "low"}
+The frame rates to judge: ${RATES.join(', ')}.
+Return only JSON: {"fps": {${RATES.map((r) => '"' + r + '": "yes" | "no" | "maybe"').join(', ')}}, "best": ${RATES.join(' | ')} | 0,
+ "sets": {${RATES.map((r) => '"' + r + '": {"game": [{"name": string, "value": string}], "deck": [{"name": string, "value": string}], "battery": string}').join(', ')}}, "note": string, "sure": "high" | "medium" | "low"}
 - fps: can it hold that frame rate steadily (not average) with sensible settings. best: the one to choose (0 = it doesn't run well).
 - sets: settings for EACH frame rate that isn't "no" (leave out the "no" ones):
   game: up to 6 in-game settings for that frame rate (preset, upscaling and its mode, the heaviest options to lower or turn off);
@@ -85,15 +88,15 @@ Return only JSON: {"fps": {"60": "yes" | "no" | "maybe", "40": "yes" | "no" | "m
       if (!j) return Response.json({ error: 'The AI didn’t answer properly — try again.' }, { headers: CORS });
       const yn = (v: unknown) => (['yes', 'no', 'maybe'].includes(String(v)) ? String(v) : 'maybe');
       const pairs = (v: unknown, n: number) => (Array.isArray(v) ? v : []).map((x: any) => ({ name: String(x?.name ?? '').slice(0, 40), value: String(x?.value ?? '').slice(0, 60) })).filter((x) => x.name && x.value).slice(0, n);
-      const best = [60, 40, 30, 0].includes(Number(j.best)) ? Number(j.best) : 0;
-      const fps = { 60: yn(j.fps?.['60']), 40: yn(j.fps?.['40']), 30: yn(j.fps?.['30']) } as Record<string, string>;
+      const best = [...RATES.map(Number), 0].includes(Number(j.best)) ? Number(j.best) : 0;
+      const fps = Object.fromEntries(RATES.map((r) => [r, yn(j.fps?.[r])])) as Record<string, string>;
       const sets: Record<string, { game: { name: string; value: string }[]; deck: { name: string; value: string }[]; battery: string }> = {};
-      ['60', '40', '30'].forEach((f) => {
+      RATES.forEach((f) => {
         const x = j.sets?.[f] ?? (Number(f) === best ? j : null);   // (an answer in the old shape: the settings are for the best pick)
         if (x && fps[f] !== 'no') sets[f] = { game: pairs(x.game, 6), deck: pairs(x.deck, 4), battery: String(x.battery ?? '').slice(0, 40) };
       });
       const deck = {
-        fps, best, sets, note: String(j.note ?? '').slice(0, 300),
+        rates: RATES, fps, best, sets, note: String(j.note ?? '').slice(0, 300),
         sure: ['high', 'medium', 'low'].includes(String(j.sure)) ? String(j.sure) : 'low', verified, proton, model, at: new Date().toISOString()
       };
       const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
