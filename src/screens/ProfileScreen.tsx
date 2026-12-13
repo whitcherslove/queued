@@ -14,6 +14,12 @@ import { Profile, removeAvatar, uploadAvatar } from '../lib/profile';
 import Avatar from '../components/Avatar';
 import { IconBack } from '../components/Icons';
 import ImportCard from '../components/ImportCard';
+import IdentityEditor from '../components/IdentityEditor';
+import TelegramPanel from '../components/TelegramPanel';
+import WhatsNew from '../components/WhatsNew';
+import { allEntries, latestVersion } from '../lib/changelog';
+import { friendList, type FriendRow } from '../lib/friends';
+import { useBackLayer } from '../lib/back';
 
 interface Props { profile: Profile; onBack: () => void; onProfile: (p: Profile) => void; onSettings: (s: Settings) => void }
 
@@ -46,6 +52,24 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
   const [gBusy, setGBusy] = useState(false);
   const [gNote, setGNote] = useState('');
   const [mcNote, setMcNote] = useState('');
+  // the main list, or one of its pages
+  type Page = null | 'me' | 'look' | 'lists' | 'nav' | 'retro' | 'deck' | 'steam' | 'telegram' | 'import' | 'tools';
+  const [page, setPage] = useState<Page>(null);
+  const [news, setNews] = useState(false);
+  const [friends, setFriends] = useState<FriendRow[]>([]);
+  useEffect(() => { if (page === 'telegram') friendList().then(setFriends).catch(() => undefined); }, [page]);
+  useBackLayer(page !== null, () => setPage(null));
+  const accentOf = ACCENTS.find((a) => a.id === s.accent) ?? ACCENTS[0];
+  const TITLE: Record<Exclude<Page, null>, string> = { me: 'Profile', look: 'Look', lists: 'Lists', nav: 'Navigation', retro: 'Retro platforms', deck: 'Steam Deck', steam: 'Steam', telegram: 'Telegram companies', import: 'Import lists', tools: 'Library tools' };
+  /** One row of the main list: icon, name, value on the right; opens a page. */
+  const Row = ({ icon, label, value, go, children }: { icon: string; label: string; value?: string; go?: Page; children?: React.ReactNode }) => (
+    <button className="set-row" onClick={() => go && setPage(go)}>
+      <span className="set-ic" aria-hidden="true">{icon}</span><span className="grow set-label">{label}</span>
+      {value && <span className="set-val">{value}</span>}{children}{go && <span className="set-chev" aria-hidden="true">›</span>}
+    </button>
+  );
+  // a page opens with its list unfolded
+  useEffect(() => { if (page === 'nav') setNavOpen(true); if (page === 'retro') setRetroOpen(true); if (page === 'lists') setTabsOpen(true); }, [page]);
 
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; if (!f) return;
@@ -55,15 +79,16 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
     setBusy(false);
   };
 
-  return (
+  if (page) return (
     <div className="app">
       <header className="top">
         <div className="title-row">
-          <button className="icon-btn" aria-label="Back" onClick={onBack}><IconBack /></button>
-          <h1 className="section-title">Profile</h1>
+          <button className="icon-btn" aria-label="Back" onClick={() => setPage(null)}><IconBack /></button>
+          <h1 className="section-title">{TITLE[page]}</h1>
         </div>
       </header>
-      <main className="content stack-lg">
+      <main className="content stack-lg set-page">
+        {page === 'me' && <>
         <div className="avatar-block">
           <Avatar url={profile.avatar_url} email={profile.email} size={104} />
           <div className="row">
@@ -72,14 +97,10 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
           </div>
           {error && <p className="error" role="alert">{error}</p>}
         </div>
-
-        <section className="card">
-          <span className="muted small">Email</span>
-          <strong>{profile.email}</strong>
-        </section>
-
-        <section className="card stack">
-          <h2 className="h2">Settings</h2>
+          <section className="card stack"><span className="muted small">How friends see you</span><IdentityEditor profile={profile} onProfile={onProfile} showAvatar={false} /></section>
+          <section className="card"><span className="muted small">Email</span><strong>{profile.email}</strong></section>
+        </>}
+        {page === 'look' && <section className="card stack">
           <span className="muted small">Theme</span>
           <div className="segmented">
             {(['dark', 'light'] as const).map((t) => <button key={t} aria-pressed={s.theme === t} className={s.theme === t ? 'on' : ''} onClick={() => set({ theme: t })}>{t === 'dark' ? 'Dark' : 'Light'}</button>)}
@@ -88,6 +109,16 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
           <div className="segmented">
             {([5, 10] as const).map((n) => <button key={n} aria-pressed={s.scale === n} className={s.scale === n ? 'on' : ''} onClick={() => set({ scale: n })}>{n}-point</button>)}
           </div>
+          <span className="muted small">Accent</span>
+          <div className="row">
+            {ACCENTS.map((a) => (
+              <button key={a.id} className={'swatch' + (s.accent === a.id ? ' on' : '')} aria-label={a.label + ' accent'} aria-pressed={s.accent === a.id} onClick={() => set({ accent: a.id })}>
+                <span style={{ background: a[s.theme] }} />
+              </button>
+            ))}
+          </div>
+        </section>}
+        {page === 'lists' && <section className="card stack">
           <button className="switch-row flat" role="switch" aria-checked={s.posterScore} onClick={() => set({ posterScore: !s.posterScore })}>
             <span className="stack-sm grow"><strong>My score on posters</strong><span className="muted small">Score ring in the corner of posters in lists and grid</span></span>
             <span className={'switch' + (s.posterScore ? ' on' : '')}><span /></span>
@@ -96,49 +127,30 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
             <span className="stack-sm grow"><strong>Metascore in Watched</strong><span className="muted small">Metascore in the Watched list and grid. Backlog always shows it</span></span>
             <span className={'switch' + (s.listMetascore ? ' on' : '')}><span /></span>
           </button>
-          <button className="switch-row flat" role="switch" aria-checked={!!s.bookContent} onClick={() => set({ bookContent: !s.bookContent })}>
-            <span className="stack-sm grow"><strong>Content check for books</strong><span className="muted small">A button in the book’s card: the AI says if there are sex scenes and other heavy content. Books with sex scenes get an 18+ or 16+ mark in your lists</span></span>
-            <span className={'switch' + (s.bookContent ? ' on' : '')}><span /></span>
+          {/* tabs inside a section: their order and which one opens first */}
+          <button className="switch-row flat" onClick={() => setTabsOpen(!tabsOpen)} aria-expanded={tabsOpen}>
+            <span className="stack-sm grow"><strong>Tabs</strong><span className="muted small">{tabs.order.map((t) => TAB_LABEL[t]).join(' · ')} · opens on {TAB_LABEL[tabs.def]}</span></span>
+            <ChevBtn open={tabsOpen} size={30} />
           </button>
-          <button className="switch-row flat" role="switch" aria-checked={s.deckCheck !== false} onClick={() => set({ deckCheck: s.deckCheck === false })}>
-            <span className="stack-sm grow"><strong>Steam Deck settings for games</strong><span className="muted small">A button in the card of a game you play on Steam Deck: the AI says if it holds 60, 40 or 30 FPS and the settings for it. On unless you turn it off</span></span>
-            <span className={'switch' + (s.deckCheck !== false ? ' on' : '')}><span /></span>
-          </button>
-          {s.deckCheck !== false && <div className="stack-sm">
-            <span className="muted small">Your Steam Deck</span>
-            <div className="seg">{([['any', 'Steam Deck'], ['lcd', 'LCD'], ['oled', 'OLED']] as const).map(([k, l]) => <button key={k} className={(s.deckModel ?? 'any') === k ? 'on' : ''} onClick={() => set({ deckModel: k })}>{l}</button>)}</div>
-          </div>}
-          {/* push notifications on this phone */}
-          <button className="switch-row flat" role="switch" aria-checked={pushOn} disabled={pushBusy} onClick={async () => {
-            setPushBusy(true); setPushNote('');
-            try { if (pushOn) { await disablePush(); setPushOn(false); } else { await enablePush(); setPushOn(true); setPushNote('Notifications are on for this device.'); } }
-            catch (e) { setPushNote((e as Error).message); }
-            setPushBusy(false);
-          }}>
-            <span className="stack-sm grow"><strong>Notifications</strong><span className="muted small">Friend requests, your friends’ activity, and what comes out today from your lists</span></span>
-            <span className={'switch' + (pushOn ? ' on' : '')}><span /></span>
-          </button>
-          {pushNote && <span className="muted small">{pushNote}</span>}
-          <SteamAccount profile={profile} onProfile={onProfile} />
-          {/* my friend page: hide it (friends see only name and avatar; Activity stays) */}
-          <button className="switch-row flat" role="switch" aria-checked={!!pageHidden} onClick={async () => {
-            const v = !pageHidden; setPageHiddenState(v);
-            try { await setPageHidden(profile.id, v); onProfile({ ...profile, page_hidden: v }); } catch { setPageHiddenState(!v); }
-          }}>
-            <span className="stack-sm grow"><strong>Hide my page</strong><span className="muted small">Friends won’t see your page — what you’re in, recent, favourites, taste match. Your updates in Activity stay.</span></span>
-            <span className={'switch' + (pageHidden ? ' on' : '')}><span /></span>
-          </button>
-
-
-          <button className="switch-row flat" onClick={() => { set({ tips: [] }); initTips([], (seen) => set({ tips: seen })); }}>
-            <span className="stack-sm grow"><strong>Show tips again</strong><span className="muted small">The little hints on Home, lists, cards and Friends</span></span>
-          </button>
-
-          <button className="switch-row flat" onClick={() => setHomeEdit(true)}>
-            <span className="stack-sm grow"><strong>Edit Home</strong><span className="muted small">Which blocks, in what order</span></span><span className="muted">›</span>
-          </button>
-          {homeEdit && <HomeEditor settings={profile.settings} onSettings={onSettings} onClose={() => setHomeEdit(false)} />}
-
+          {tabsOpen && (
+            <div className="stack-sm nav-edit">
+              <span className="list-group-title">Order</span>
+              <div className="list-group">
+                {tabs.order.map((t, i) => (
+                  <div key={t} className="list-row nav-row">
+                    <span className="li-label">{TAB_LABEL[t]}</span>
+                    <button className="nav-btn" aria-label={'Move ' + TAB_LABEL[t] + ' left'} disabled={i === 0} onClick={() => { const o = [...tabs.order]; [o[i - 1], o[i]] = [o[i], o[i - 1]]; set({ tabs: { ...tabs, order: o } }); }}>↑</button>
+                    <button className="nav-btn" aria-label={'Move ' + TAB_LABEL[t] + ' right'} disabled={i === tabs.order.length - 1} onClick={() => { const o = [...tabs.order]; [o[i + 1], o[i]] = [o[i], o[i + 1]]; set({ tabs: { ...tabs, order: o } }); }}>↓</button>
+                  </div>
+                ))}
+              </div>
+              <span className="list-group-title">Opens on</span>
+              <div className="tn-chips">{tabs.order.map((t) => <button key={t} className={'chip' + (tabs.def === t ? ' on' : '')} onClick={() => set({ tabs: { ...tabs, def: t } })}>{TAB_LABEL[t]}</button>)}</div>
+              <span className="muted small">Now & Next: what you’re in, your Up next, what’s out and what’s coming.</span>
+            </div>
+          )}
+        </section>}
+        {page === 'nav' && <section className="card stack">
           {/* navigation: what's in the bottom bar (and in which order) and what's in the side menu */}
           <button className="switch-row flat" onClick={() => setNavOpen(!navOpen)} aria-expanded={navOpen}>
             <span className="stack-sm grow"><strong>Navigation</strong><span className="muted small">Bottom bar: {nav.bar.map((x) => NAV_LABEL[x]).join(' · ')}</span></span>
@@ -174,30 +186,8 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
               <button className="link left" onClick={() => saveNav(DEFAULT_NAV)}>Reset to default</button>
             </div>
           )}
-
-          {/* tabs inside a section: their order and which one opens first */}
-          <button className="switch-row flat" onClick={() => setTabsOpen(!tabsOpen)} aria-expanded={tabsOpen}>
-            <span className="stack-sm grow"><strong>Tabs</strong><span className="muted small">{tabs.order.map((t) => TAB_LABEL[t]).join(' · ')} · opens on {TAB_LABEL[tabs.def]}</span></span>
-            <ChevBtn open={tabsOpen} size={30} />
-          </button>
-          {tabsOpen && (
-            <div className="stack-sm nav-edit">
-              <span className="list-group-title">Order</span>
-              <div className="list-group">
-                {tabs.order.map((t, i) => (
-                  <div key={t} className="list-row nav-row">
-                    <span className="li-label">{TAB_LABEL[t]}</span>
-                    <button className="nav-btn" aria-label={'Move ' + TAB_LABEL[t] + ' left'} disabled={i === 0} onClick={() => { const o = [...tabs.order]; [o[i - 1], o[i]] = [o[i], o[i - 1]]; set({ tabs: { ...tabs, order: o } }); }}>↑</button>
-                    <button className="nav-btn" aria-label={'Move ' + TAB_LABEL[t] + ' right'} disabled={i === tabs.order.length - 1} onClick={() => { const o = [...tabs.order]; [o[i + 1], o[i]] = [o[i], o[i + 1]]; set({ tabs: { ...tabs, order: o } }); }}>↓</button>
-                  </div>
-                ))}
-              </div>
-              <span className="list-group-title">Opens on</span>
-              <div className="tn-chips">{tabs.order.map((t) => <button key={t} className={'chip' + (tabs.def === t ? ' on' : '')} onClick={() => set({ tabs: { ...tabs, def: t } })}>{TAB_LABEL[t]}</button>)}</div>
-              <span className="muted small">Now & Next: what you’re in, your Up next, what’s out and what’s coming.</span>
-            </div>
-          )}
-
+        </section>}
+        {page === 'retro' && <section className="card stack">
           {/* which platforms count as Retro (the rest of the consoles go to Console games) */}
           <button className="switch-row flat" onClick={() => setRetroOpen(!retroOpen)} aria-expanded={retroOpen}>
             <span className="stack-sm grow"><strong>Retro platforms</strong><span className="muted small">{(s.retroPlatforms ?? DEFAULT_RETRO).length} platforms go to Retro games — tap to change</span></span>
@@ -219,16 +209,25 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
               {retroNote && <span className="muted small">{retroNote}</span>}
             </div>
           )}
-          <span className="muted small">Accent</span>
-          <div className="row">
-            {ACCENTS.map((a) => (
-              <button key={a.id} className={'swatch' + (s.accent === a.id ? ' on' : '')} aria-label={a.label + ' accent'} aria-pressed={s.accent === a.id} onClick={() => set({ accent: a.id })}>
-                <span style={{ background: a[s.theme] }} />
-              </button>
-            ))}
-          </div>
-        </section>
-
+        </section>}
+        {page === 'deck' && <section className="card stack">
+          <button className="switch-row flat" role="switch" aria-checked={s.deckCheck !== false} onClick={() => set({ deckCheck: s.deckCheck === false })}>
+            <span className="stack-sm grow"><strong>Steam Deck settings for games</strong><span className="muted small">A button in the card of a game you play on Steam Deck: the AI says if it holds 60, 40 or 30 FPS and the settings for it. On unless you turn it off</span></span>
+            <span className={'switch' + (s.deckCheck !== false ? ' on' : '')}><span /></span>
+          </button>
+          {s.deckCheck !== false && <div className="stack-sm">
+            <span className="muted small">Your Steam Deck</span>
+            <div className="seg">{([['any', 'Steam Deck'], ['lcd', 'LCD'], ['oled', 'OLED']] as const).map(([k, l]) => <button key={k} className={(s.deckModel ?? 'any') === k ? 'on' : ''} onClick={() => set({ deckModel: k })}>{l}</button>)}</div>
+          </div>}
+        </section>}
+        {page === 'steam' && <section className="card stack">
+          <SteamAccount profile={profile} onProfile={onProfile} />
+        </section>}
+        {page === 'telegram' && <TelegramPanel profile={profile} onProfile={onProfile} friends={friends} />}
+        {page === 'import' && <>
+        <ImportCard email={profile.email} />
+        </>}
+        {page === 'tools' && <>
         <div className="card stack-sm">
           <strong>Fill in game details</strong>
           <span className="muted small">Imported games get time to beat (HowLongToBeat), Metascore and backgrounds. A couple of games at a time — a few minutes for a big library.</span>
@@ -246,9 +245,88 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
           {mcNote && <span className="muted small">{mcNote}</span>}
         </div>
         <p className="muted small credits">Game data from <a href="https://www.igdb.com" target="_blank" rel="noopener">IGDB</a> · <a href="https://rawg.io" target="_blank" rel="noopener">RAWG</a> · <a href="https://thegamesdb.net" target="_blank" rel="noopener">TheGamesDB</a> · <a href="https://www.steamgriddb.com" target="_blank" rel="noopener">SteamGridDB</a>, <a href="https://howlongtobeat.com" target="_blank" rel="noopener">HowLongToBeat</a>, <a href="https://www.metacritic.com" target="_blank" rel="noopener">Metacritic</a>. Movies and shows from TMDB. Platform logos: “Black & White” platform logo set.</p>
-        <ImportCard email={profile.email} />
+        </>}
+      </main>
+    </div>
+  );
 
-        <button className="btn danger" onClick={() => supabase.auth.signOut()}>Sign out</button>
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="title-row">
+          <button className="icon-btn" aria-label="Back" onClick={onBack}><IconBack /></button>
+          <h1 className="section-title">Profile</h1>
+        </div>
+      </header>
+      <main className="content stack">
+        <button className="set-me" onClick={() => setPage('me')}>
+          <Avatar url={profile.avatar_url} email={profile.email} size={56} />
+          <span className="grow stack-0"><strong>{profile.display_name || 'Add your name'}</strong><span className="muted small">{[profile.handle ? '@' + profile.handle : '', profile.email].filter(Boolean).join(' · ')}</span></span>
+          <span className="set-chev" aria-hidden="true">›</span>
+        </button>
+
+        <span className="set-group">Look</span>
+        <div className="set-list">
+          <Row icon="🌗" label="Theme" value={s.theme === 'dark' ? 'Dark' : 'Light'} go="look" />
+          <Row icon="🎨" label="Accent" go="look"><span className="set-dot" style={{ background: accentOf[s.theme] }} /></Row>
+          <Row icon="⭐" label="Score scale" value={s.scale + '-point'} go="look" />
+        </div>
+
+        <span className="set-group">Lists and Home</span>
+        <div className="set-list">
+          <Row icon="📋" label="Lists" value="scores · Metascore · tabs" go="lists" />
+          <button className="set-row" onClick={() => setHomeEdit(true)}><span className="set-ic" aria-hidden="true">🏠</span><span className="grow set-label">Home</span><span className="set-val">blocks</span><span className="set-chev" aria-hidden="true">›</span></button>
+          <Row icon="🧭" label="Navigation" value={nav.bar.length + ' in the bar'} go="nav" />
+          <Row icon="🕹" label="Retro platforms" value={String((s.retroPlatforms ?? DEFAULT_RETRO).length)} go="retro" />
+        </div>
+        {homeEdit && <HomeEditor settings={profile.settings} onSettings={onSettings} onClose={() => setHomeEdit(false)} />}
+
+        <span className="set-group">AI helpers</span>
+        <div className="set-list">
+          <Row icon="🎮" label="Steam Deck settings" value={s.deckCheck === false ? 'Off' : s.deckModel === 'oled' ? 'OLED' : s.deckModel === 'lcd' ? 'LCD' : 'On'} go="deck" />
+          <button className="set-row" role="switch" aria-checked={!!s.bookContent} onClick={() => set({ bookContent: !s.bookContent })}>
+            <span className="set-ic" aria-hidden="true">📖</span><span className="grow set-label">Book content check<span className="set-sub">AI: sex scenes and heavy content, 18+ / 16+ marks</span></span>
+            <span className={'switch' + (s.bookContent ? ' on' : '')}><span /></span>
+          </button>
+        </div>
+
+        <span className="set-group">Accounts and sharing</span>
+        <div className="set-list">
+          <Row icon="🟦" label="Steam" value={profile.steam_name ? 'Connected' : 'Not connected'} go="steam" />
+          <Row icon="✈️" label="Telegram companies" go="telegram" />
+          <button className="set-row" role="switch" aria-checked={pushOn} disabled={pushBusy} onClick={async () => {
+            setPushBusy(true); setPushNote('');
+            try { if (pushOn) { await disablePush(); setPushOn(false); } else { await enablePush(); setPushOn(true); setPushNote('Notifications are on for this device.'); } }
+            catch (e) { setPushNote((e as Error).message); }
+            setPushBusy(false);
+          }}>
+            <span className="set-ic" aria-hidden="true">🔔</span><span className="grow set-label">Notifications<span className="set-sub">on this device</span></span>
+            <span className={'switch' + (pushOn ? ' on' : '')}><span /></span>
+          </button>
+          <button className="set-row" role="switch" aria-checked={!!pageHidden} onClick={async () => {
+            const v = !pageHidden; setPageHiddenState(v);
+            try { await setPageHidden(profile.id, v); onProfile({ ...profile, page_hidden: v }); } catch { setPageHiddenState(!v); }
+          }}>
+            <span className="set-ic" aria-hidden="true">🙈</span><span className="grow set-label">Hide my page<span className="set-sub">friends see only your name and photo</span></span>
+            <span className={'switch' + (pageHidden ? ' on' : '')}><span /></span>
+          </button>
+        </div>
+        {pushNote && <span className="muted small">{pushNote}</span>}
+
+        <span className="set-group">Your data</span>
+        <div className="set-list">
+          <Row icon="📥" label="Import lists" go="import" />
+          <Row icon="🛠" label="Library tools" value="game details · Metascores" go="tools" />
+        </div>
+
+        <span className="set-group">Help</span>
+        <div className="set-list">
+          <button className="set-row" onClick={() => { set({ tips: [] }); initTips([], (seen) => set({ tips: seen })); }}><span className="set-ic" aria-hidden="true">💡</span><span className="grow set-label">Show tips again</span></button>
+          <button className="set-row" onClick={() => setNews(true)}><span className="set-ic" aria-hidden="true">✨</span><span className="grow set-label">What’s new</span><span className="set-val">v{latestVersion()}</span><span className="set-chev" aria-hidden="true">›</span></button>
+        </div>
+        {news && <WhatsNew entries={allEntries()} onClose={() => setNews(false)} />}
+
+        <button className="btn danger" style={{ marginTop: 8 }} onClick={() => supabase.auth.signOut()}>Sign out</button>
       </main>
     </div>
   );

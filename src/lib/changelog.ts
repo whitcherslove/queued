@@ -1,9 +1,17 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.34';
+export const APP_VERSION = '4.35';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.35',
+    title: 'Tidier settings',
+    items: [
+      { icon: '⚙️', title: 'Settings in groups', text: 'Your profile is now a short list in groups — look, lists and Home, AI helpers, accounts, your data, help. Each opens its own page; nothing you set has changed.' },
+      { icon: '🪪', title: 'Your name in one place', text: 'Tap your name at the top of the profile to change your photo, name and @handle. On Friends it’s one line with Edit.' }
+    ]
+  },
   {
     version: '4.34',
     title: 'Steam Deck settings',

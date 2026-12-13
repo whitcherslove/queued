@@ -1712,3 +1712,25 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 /* centred dialogs: the dark backdrop covers the whole screen (as a flex item in a centred column it shrank to a thin stripe) */
 .dialog-wrap > .sheet-scrim { position: absolute; inset: 0; }
 .dialog-wrap > .sheet.dialog { position: relative; }
+
+/* Profile: grouped settings */
+.set-me { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border: 0; border-radius: 18px; background: var(--surface); color: var(--ink); text-align: left; font: inherit; }
+.set-me strong { font-size: 17px; }
+.set-group { font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin: 10px 6px -2px; }
+.set-list { display: grid; background: var(--surface); border-radius: 18px; overflow: hidden; }
+.set-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: 15px; }
+.set-list > .set-row:first-child { border-top: 0; }
+.set-row:disabled { opacity: .6; }
+.set-ic { width: 24px; text-align: center; font-size: 18px; flex: none; }
+.set-label { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.set-sub { font-size: 12px; color: var(--muted); }
+.set-val { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.set-chev { color: var(--muted); font-size: 20px; line-height: 1; flex: none; }
+.set-dot { width: 16px; height: 16px; border-radius: 50%; flex: none; }
+.set-row .switch { flex: none; }
+/* on a settings page the list is already open: no fold button; the move buttons keep their size */
+.set-page .switch-row[aria-expanded] { pointer-events: none; min-height: 0; padding: 0; background: transparent; }
+.set-page .switch-row[aria-expanded] > :last-child { display: none; }
+.set-page .plat-grid { max-height: none; overflow: visible; }
+.nav-row .nav-btn { width: auto; flex: none; }
+.nav-row .li-label { min-width: 0; }

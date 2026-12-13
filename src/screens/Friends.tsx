@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import type { Profile } from '../lib/profile';
 import { saveIdentity } from '../lib/profile';
+import IdentityEditor from '../components/IdentityEditor';
 import { REACTIONS, setReaction, answerCoop, myCoopInvites, type CoopInvite, activityFeed, deleteActivity, answerRequest, dismissSuggestion, findByHandle, friendList, inviteUrl, myTitleIds, removeFriend, requestFriend, type Activity, type FriendRow, type MiniTitle } from '../lib/friends';
 import { addToBacklog, loadItemLogs } from '../lib/remote';
 import { TIERS } from '../lib/scores';
@@ -32,6 +33,7 @@ export default function Friends({ profile, onProfile, onBack, onMenu, onOpenFrie
   const [busy, setBusy] = useState('');
   const [name, setName] = useState(profile.display_name ?? '');
   const [handle, setHandle] = useState(profile.handle ?? '');
+  const [editMe, setEditMe] = useState(false);
   const [idErr, setIdErr] = useState('');
   const link = profile.invite_code ? inviteUrl(profile.invite_code) : '';
   const [tab, setTab] = useState<'activity' | 'people'>('activity');
@@ -204,18 +206,17 @@ export default function Friends({ profile, onProfile, onBack, onMenu, onOpenFrie
             </div>
           ))}
         </section>}
-        {/* who you are for friends */}
+        {/* who you are for friends: one line (Edit opens it); open by itself when there's no name yet */}
         <section className="panel">
-          <div className="panel-head"><span>How friends see you</span></div>
-          <div className="row nowrap"><Avatar url={profile.avatar_url} email={profile.email} size={44} />
-            <div className="stack-sm grow">
-              <input className="text-input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Your name" />
-              <input className="text-input" placeholder="@handle" value={handle} onChange={(e) => setHandle(e.target.value)} aria-label="Your @handle" autoCapitalize="none" />
-            </div></div>
-          {idErr && <span className="error small">{idErr}</span>}
-          {(name !== (profile.display_name ?? '') || handle.replace(/^@/, '').toLowerCase() !== (profile.handle ?? '')) &&
-            <button className="btn primary" onClick={async () => { setIdErr(''); try { await saveIdentity(profile.id, name, handle); onProfile({ ...profile, display_name: name.trim() || null, handle: handle.trim().replace(/^@/, '').toLowerCase() || null }); setNote('Saved.'); } catch (e) { setIdErr((e as Error).message); } }}>Save</button>}
-          {needsId && <span className="muted small">Add a name or @handle so friends know it’s you.</span>}
+          {needsId || editMe ? <>
+            <div className="panel-head"><span>How friends see you</span>{!needsId && <button className="link" onClick={() => setEditMe(false)}>Done</button>}</div>
+            <IdentityEditor profile={profile} onProfile={onProfile} onSaved={() => { setEditMe(false); setNote('Saved.'); }} />
+            {needsId && <span className="muted small">Add a name or @handle so friends know it’s you.</span>}
+          </> : <div className="row nowrap">
+            <Avatar url={profile.avatar_url} email={profile.email} size={36} />
+            <span className="grow small"><strong>{profile.display_name || 'You'}</strong>{profile.handle ? <span className="muted"> · @{profile.handle}</span> : null}</span>
+            <button className="link" onClick={() => setEditMe(true)}>Edit</button>
+          </div>}
         </section>
 
         {/* invite */}
