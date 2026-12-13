@@ -1706,3 +1706,9 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .deck-badge.ok { background: rgba(95,214,160,.16); color: #5FD6A0; } .deck-badge.warn { background: rgba(242,201,76,.16); color: #F2C94C; } .deck-badge.bad { background: rgba(240,114,124,.16); color: #F0727C; }
 .deck-badge.proton-platinum { background: rgba(180,199,220,.18); color: #B4C7DC; } .deck-badge.proton-gold { background: rgba(207,181,59,.18); color: #CFB53B; }
 .deck-badge.proton-silver { background: rgba(166,166,166,.18); color: #C0C0C0; } .deck-badge.proton-bronze { background: rgba(205,127,50,.18); color: #CD7F32; } .deck-badge.proton-borked { background: rgba(240,114,124,.16); color: #F0727C; }
+
+/* "Friends" in a title's card: room between the head (with its count) and the first row's line */
+.fot > .panel-head { padding-bottom: 10px; }
+/* centred dialogs: the dark backdrop covers the whole screen (as a flex item in a centred column it shrank to a thin stripe) */
+.dialog-wrap > .sheet-scrim { position: absolute; inset: 0; }
+.dialog-wrap > .sheet.dialog { position: relative; }
