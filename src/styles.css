@@ -1734,3 +1734,5 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .set-page .plat-grid { max-height: none; overflow: visible; }
 .nav-row .nav-btn { width: auto; flex: none; }
 .nav-row .li-label { min-width: 0; }
+/* the profile list scrolls as a whole: its groups must keep their full height (in a short window they were squeezed and cut) */
+.set-me, .set-group, .set-list, .set-row { flex-shrink: 0; }
