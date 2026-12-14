@@ -8,7 +8,8 @@ export interface ImportGroup { key: string; kind?: 'movie' | 'tv'; sourceId?: st
 
 // ---------- TV sheet ----------
 export interface TvCell { n: number; value: string; date: string | null }
-export interface TvImportRow { email: string; title: string; year: number | null; rating: string | null; score: number | null; finishAt: string | null; rewatch: boolean; seasons: TvCell[]; metascore: number | null; imdb: number | null; ask: string | null; answer: string | null; order: number }
+export interface MsInfo { id: number; sourceId: string; status: 'finished' | 'watching' | 'cancelled' | 'later'; rating: number; watched: number; total: number }
+export interface TvImportRow { myshows?: MsInfo; email: string; title: string; year: number | null; rating: string | null; score: number | null; finishAt: string | null; rewatch: boolean; seasons: TvCell[]; metascore: number | null; imdb: number | null; ask: string | null; answer: string | null; order: number }
 export interface TvGroup { key: string; kind: 'tv'; sourceId?: string; imdbId?: string | null; title: string; year: number | null; rows: TvImportRow[]; manual?: boolean }
 
 export function normalizeTvRow(r: Record<string, unknown>, order: number): TvImportRow | null {
@@ -32,7 +33,8 @@ export function normalizeTvRow(r: Record<string, unknown>, order: number): TvImp
 export function groupTvRows(rows: TvImportRow[]): TvGroup[] {
   const map = new Map<string, TvGroup>();
   rows.forEach((r) => {
-    const key = r.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + '|' + (r.year ?? '');
+    // a MyShows row is one show already matched to TMDB: its own group (titles in Cyrillic would all look alike here)
+    const key = r.myshows ? 'ms:' + r.myshows.id : r.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + '|' + (r.year ?? '');
     const g = map.get(key) ?? { key, kind: 'tv' as const, title: r.title, year: r.year, rows: [] };
     g.rows.push(r); map.set(key, g);
   });

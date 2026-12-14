@@ -46,13 +46,13 @@ export default function App() {
     if (!session) { setProfile(null); applyTheme(DEFAULT_SETTINGS); return; }
     loadProfile(session.user.id, session.user.email ?? '')
       .then((p) => { setProfile(p); applyTheme(p.settings);
-        // rows saved for you from someone's AppSheet import: check at most once a day per device
+        // rows saved for you by someone's import (AppSheet, MyShows): check at most once a day per device
         const claimKey = 'queued.claimedAt.' + p.id;
         let lastClaim = 0; try { lastClaim = Number(localStorage.getItem(claimKey) || 0); } catch { /* ignore */ }
         if (Date.now() - lastClaim > 20 * 3600e3) claimPending().then(async ({ ids, movies, tv, games }) => {
           if (!movies.length && !tv.length && !games.length) { try { localStorage.setItem(claimKey, String(Date.now())); } catch { /* ignore */ } return; }
           const mg = groupRows(movies), tg = groupTvRows(tv), gg = groupGameRows(games);
-          setClaiming(`Bringing in ${mg.length + tg.length + gg.length} titles from AppSheet…`);
+          setClaiming(`Bringing in ${mg.length + tg.length + gg.length} titles…`);
           // already-imported titles are skipped, so if this gets interrupted it simply continues next time
           if (mg.length) await importGroups(mg);
           if (tg.length) await importGroups(tg);

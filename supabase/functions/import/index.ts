@@ -1,5 +1,6 @@
 // Queued · import — bring AppSheet rows into the library
-// actions: 'movies' (import groups for the caller), 'pending' (store other people's rows by email), 'claim' (take your pending rows)
+// actions: 'movies' (import groups for the caller), 'pending' (store other people's rows by email), 'claim' (take your pending rows),
+//          'myshows' (admin: load a public MyShows profile and match it to TMDB)
 // Secrets: TMDB_API_KEY, OMDB_API_KEY, optional ADMIN_EMAIL (only this account may store rows for other people)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -131,7 +132,7 @@ async function finishGroup(admin: any, user: any, g: Group, t: any, basePos: num
 
 // ---------------------------------------------------------------- TV shows
 interface TvSeasonCell { n: number; value: string; date: string | null }
-interface TvRow { title: string; year: number | null; rating: string | null; score: number | null; finishAt: string | null; rewatch: boolean; seasons: TvSeasonCell[]; metascore: number | null; imdb: number | null; ask: string | null; answer: string | null; order: number }
+interface TvRow { myshows?: MsInfo; title: string; year: number | null; rating: string | null; score: number | null; finishAt: string | null; rewatch: boolean; seasons: TvSeasonCell[]; metascore: number | null; imdb: number | null; ask: string | null; answer: string | null; order: number }
 interface TvGroup { key: string; kind: 'tv'; sourceId?: string; imdbId?: string | null; title: string; year: number | null; rows: TvRow[]; manual?: boolean }
 
 async function omdbScores(imdbId: string | null) {
@@ -326,6 +327,156 @@ async function importTvGroup(admin: any, user: any, g: TvGroup, basePos: number)
 }
 
 
+// ---------------------------------------------------------------- MyShows (a public profile, by nickname)
+// The admin loads a friend's shows ('myshows' action), picks the unclear ones, and stores them for the friend's email
+// ('pending'). When the friend opens Queued they're claimed and imported here, one show per row — quietly:
+// dates are the episodes' air dates (never later than 3 days ago), so nothing reaches the feed or Telegram.
+interface MsInfo { id: number; sourceId: string; status: 'finished' | 'watching' | 'cancelled' | 'later'; rating: number; watched: number; total: number }
+const MS_TIER: Record<number, string> = { 5: 'ten', 4: 'awesome', 3: 'fine', 2: 'filth', 1: 'filth' };
+const normU = (s: string) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+async function msRpc(method: string, params: Record<string, unknown>) {
+  const r = await fetch('https://api.myshows.me/v2/rpc/', { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8', 'user-agent': 'Mozilla/5.0 (Queued)' },
+    body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || j.error) throw new Error('MyShows: ' + (j?.error?.data ?? j?.error?.message ?? r.status));
+  return j.result;
+}
+
+const tvHit = (m: any) => ({ sourceId: String(m.id), title: m.name, year: m.first_air_date ? Number(String(m.first_air_date).slice(0, 4)) : null, posterUrl: m.poster_path ? IMG + 'w185' + m.poster_path : null });
+
+/** One search round: an exact-name match of that year, a single exact match, or a single show of that year. */
+export async function msSearch(q: string, year: number | null, language: string): Promise<{ hit?: any; res: any[] }> {
+  if (!q) return { res: [] };
+  const p: Record<string, string> = { query: q, include_adult: 'false', language };
+  let res: any[] = year ? (await tmdb('/search/tv', { ...p, first_air_date_year: String(year) }))?.results ?? [] : [];
+  if (!res.length) res = (await tmdb('/search/tv', p))?.results ?? [];
+  const n = normU(q);
+  const sameYear = (m: any) => !year || String(m.first_air_date ?? '').startsWith(String(year));
+  const exact = res.filter((m: any) => normU(m.name) === n || normU(m.original_name ?? '') === n);
+  const strong = exact.filter(sameYear);
+  if (strong.length === 1) return { hit: strong[0], res };
+  if (strong.length === 0 && exact.length === 1 && res.length <= 3) return { hit: exact[0], res };
+  if (strong.length === 0 && year) { const y = res.filter(sameYear); if (y.length === 1 && res.length === 1) return { hit: y[0], res }; }
+  return { res };
+}
+
+/** Find a MyShows show on TMDB: English search → its IMDb id (from MyShows) → Russian search. */
+export async function msResolve(show: any): Promise<{ match?: any; candidates: any[] }> {
+  const orig = String(show.titleOriginal || show.title || '').trim(), ru = String(show.title || '').trim(), year = Number(show.year) || null;
+  const en = await msSearch(orig, year, 'en-US');
+  if (en.hit) return { match: tvHit(en.hit), candidates: [] };
+  try {
+    const info = await msRpc('shows.GetById', { showId: show.id, withEpisodes: false });
+    if (info?.imdbId) {
+      const f = await tmdb('/find/tt' + String(info.imdbId).padStart(7, '0'), { external_source: 'imdb_id', language: 'en-US' });
+      if (f?.tv_results?.length === 1) return { match: tvHit(f.tv_results[0]), candidates: [] };
+    }
+  } catch { /* no IMDb id: go on */ }
+  const rus = ru && ru !== orig ? await msSearch(ru, year, 'ru-RU') : orig !== '' && /\p{Script=Cyrillic}/u.test(orig) ? await msSearch(orig, year, 'ru-RU') : { res: [] as any[] };
+  if (rus.hit) return { match: tvHit(rus.hit), candidates: [] };
+  const seen = new Set<string>(), candidates: any[] = [];
+  for (const m of [...en.res, ...rus.res]) { if (seen.has(String(m.id))) continue; seen.add(String(m.id)); candidates.push(tvHit(m)); if (candidates.length === 4) break; }
+  return { candidates };
+}
+
+async function msPreview(login: string) {
+  const shows: any[] = await msRpc('profile.Shows', { login });
+  const out: any[] = new Array(shows.length);
+  let next = 0;
+  const work = async () => {
+    while (next < shows.length) {
+      const i = next++, s = shows[i];
+      let r: { match?: any; candidates: any[] } = { candidates: [] };
+      try { r = await msResolve(s.show); } catch { /* shown as not found */ }
+      out[i] = { id: s.show.id, title: String(s.show.title ?? '').trim(), original: String(s.show.titleOriginal || s.show.title || '').trim(), year: s.show.year ?? null,
+        image: s.show.image ?? null, status: s.watchStatus, rating: Number(s.rating) || 0, watched: Number(s.watchedEpisodes) || 0, total: Number(s.totalEpisodes) || 0,
+        match: r.match ?? null, candidates: r.candidates };
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, work));
+  return out;
+}
+
+/** Aired episodes in order (season 1 first), up to `limit`, fetching seasons from TMDB only as far as needed. */
+export async function airedEpisodes(db: any, t: any, limit: number): Promise<{ s: number; e: number; at: string | null }[]> {
+  const { data: have } = await db.from('title_seasons').select('season, air_date, episodes').eq('title_id', t.id);
+  const cache = new Map<number, any>((have ?? []).map((h: any) => [h.season, h]));
+  const today = new Date().toISOString().slice(0, 10);
+  const nums: number[] = (t.data?.seasons ?? []).map((x: any) => x.n).filter((n: number) => n > 0).sort((a: number, b: number) => a - b);
+  const out: { s: number; e: number; at: string | null }[] = [];
+  for (const n of nums) {
+    if (out.length >= limit) break;
+    let row = cache.get(n);
+    if ((!row || !(row.episodes ?? []).length) && t.source === 'tmdb') {
+      const j = await tmdb('/tv/' + t.source_id + '/season/' + n, { language: 'en-US' });
+      if (j) {
+        const episodes = (j.episodes ?? []).map((e: any) => ({ n: e.episode_number, name: e.name, air_date: e.air_date || null, runtime: e.runtime || null }));
+        const meta = (t.data?.seasons ?? []).find((x: any) => x.n === n);
+        row = { season: n, air_date: j.air_date || meta?.air_date || null, episodes };
+        await db.from('title_seasons').upsert({ title_id: t.id, season: n, name: j.name ?? meta?.name ?? 'Season ' + n, air_date: row.air_date, episodes, fetched_at: new Date().toISOString() }, { onConflict: 'title_id,season' });
+      }
+    }
+    if (!row) continue;
+    const seasonOut = !!row.air_date && row.air_date <= today;
+    for (const e of (row.episodes ?? []).slice().sort((a: any, b: any) => a.n - b.n)) {
+      if (e.air_date ? e.air_date > today : !seasonOut) continue;
+      out.push({ s: n, e: e.n, at: e.air_date ?? row.air_date ?? null });
+    }
+  }
+  // an episode without a date takes the one before it
+  let last: string | null = null;
+  for (const x of out) { if (x.at) last = x.at; else x.at = last; }
+  return out;
+}
+
+/** Air date → a timestamp no later than 3 days ago (so the feed never takes it for something new). */
+export const quietAt = (d: string | null | undefined) => {
+  const cap = Date.now() - 3 * 864e5;
+  const t = d ? Date.parse(d.length === 10 ? d + 'T12:00:00Z' : d) : NaN;
+  return new Date(Number.isFinite(t) ? Math.min(t, cap) : cap).toISOString();
+};
+
+export function msPlan(ms: MsInfo) {
+  const status: 'done' | 'dropped' | 'playing' | 'backlog' = ms.status === 'finished' ? 'done' : ms.status === 'cancelled' ? 'dropped' : ms.status === 'watching' && ms.watched > 0 ? 'playing' : 'backlog';
+  const want = status === 'done' ? Infinity : status === 'backlog' ? 0 : Math.max(0, ms.watched);
+  const rating = ms.rating >= 1 && ms.rating <= 5 ? Math.round(ms.rating) : 0;
+  return { status, want, tier: rating ? MS_TIER[rating] : null, score: rating || null };
+}
+
+export async function importMyShowsGroup(admin: any, user: any, g: TvGroup, basePos: number) {
+  const row = g.rows[0], ms = row.myshows!;
+  const t = await fetchTv(admin, ms.sourceId);
+  // already in the friend's library → left as it is
+  const { data: existing } = await user.from('library').select('id').eq('title_id', t.id).maybeSingle();
+  if (existing) return { key: g.key, status: 'ok', title: t.title, skipped: true };
+  const plan = msPlan(ms);
+  const eps = plan.want > 0 ? await airedEpisodes(admin, t, plan.want) : [];
+  const seen = Number.isFinite(plan.want) ? eps.slice(0, plan.want) : eps;
+  const firstAt = seen.length ? quietAt(seen[0].at) : null, lastAt = seen.length ? quietAt(seen[seen.length - 1].at) : null;
+  const fallbackAt = quietAt(t.data?.last_air_date ?? t.release_date ?? null);
+  const base: Record<string, unknown> = { title_id: t.id, section: 'tv', position: basePos + (row.order ?? 0), status: plan.status, tier: plan.tier, score: plan.score, rewatch: false };
+  if (plan.status === 'playing') { const start = firstAt ?? fallbackAt; base.run_started_at = new Date(Date.parse(start) - 864e5).toISOString(); base.started_on = start.slice(0, 10); }
+  if (plan.status === 'backlog') base.run_started_at = new Date().toISOString();
+  const ins = await user.from('library').insert(base).select('id').single();
+  if (ins.error) throw ins.error;
+  const libId = ins.data.id;
+
+  if (plan.status === 'done' || plan.status === 'dropped') {
+    const list = [...new Set(seen.map((x) => x.s))].sort((a, b) => a - b);
+    const all: number[] = (t.data?.seasons ?? []).map((x: any) => x.n).filter((n: number) => n > 0);
+    const ended = ['Ended', 'Canceled'].includes(t.data?.status);
+    const full = !list.length || (ended && all.length > 0 && all.every((n) => list.includes(n)));
+    const log = { library_id: libId, scope: full ? 'show' : list.length === 1 ? 'season' : 'seasons', season_from: full ? null : list[0], season_to: full ? null : list[list.length - 1], seasons: full ? null : list,
+      watched_at: lastAt ?? fallbackAt, tier: plan.status === 'done' ? plan.tier : null, score: plan.status === 'done' ? plan.score : null, dropped: plan.status === 'dropped', rewatch: false };
+    const e = await user.from('logs').insert(log); if (e.error) throw e.error;
+  }
+  const markRows = seen.map((x) => ({ library_id: libId, season: x.s, episode: x.e, watched_at: quietAt(x.at) }));
+  for (let i = 0; i < markRows.length; i += 500) { const e = await user.from('episode_marks').upsert(markRows.slice(i, i + 500), { onConflict: 'library_id,season,episode' }); if (e.error) throw e.error; }
+  return { key: g.key, status: 'ok', title: t.title };
+}
+
+
 // ---------------------------------------------------------------- games (Console Games / Steam Games sheets)
 interface GameRow { email: string; title: string; year: number | null; type: 'game' | 'dlc'; platform: string; rating: string | null; score: number | null; finishAt: string | null; coop: boolean; replay: boolean; progress: number | null; metascore: number | null; ask: string | null; answer: string | null; order: number }
 interface GameGroup { key: string; kind: 'game'; sourceId?: string; title: string; year: number | null; type: 'game' | 'dlc'; rows: GameRow[]; manual?: boolean }
@@ -477,6 +628,13 @@ Deno.serve(async (req) => {
       for (let i = 0; i < rows.length; i += 200) { const e = await admin.from('pending_imports').insert(rows.slice(i, i + 200)); if (e.error) throw e.error; }
       return Response.json({ stored: rows.length }, { headers: CORS });
     }
+    if (body.action === 'myshows') {
+      const adminEmail = (Deno.env.get('ADMIN_EMAIL') ?? '').toLowerCase();
+      if (adminEmail && adminEmail !== email) return Response.json({ error: 'Only the admin can load MyShows profiles' }, { status: 403, headers: CORS });
+      const login = String(body.login ?? '').trim();
+      if (!login) return Response.json({ error: 'No nickname' }, { status: 400, headers: CORS });
+      return Response.json({ shows: await msPreview(login) }, { headers: CORS });
+    }
     if (body.action === 'claim') {
       const { data } = await admin.from('pending_imports').select('id, payload, section, created_by').eq('email', email);
       // whoever uploaded your AppSheet rows is suggested as a friend (you decide; nothing is added automatically)
@@ -507,7 +665,7 @@ Deno.serve(async (req) => {
       const basePos = (maxRow?.position ?? 0) + 1;
       const results = [];
       for (const g of (body.groups ?? []) as TvGroup[]) {
-        try { results.push(await importTvGroup(admin, user, g, basePos)); }
+        try { results.push(g.rows?.[0]?.myshows ? await importMyShowsGroup(admin, user, g, basePos) : await importTvGroup(admin, user, g, basePos)); }
         catch (e) { results.push({ key: g.key, status: 'error', message: String(e) }); }
       }
       return Response.json({ results }, { headers: CORS });

@@ -52,3 +52,12 @@ export interface AdminTgGroup { id: string; title: string; active: boolean; chat
 export const adminTgGroups = () => rpc<AdminTgGroup[]>('admin_tg_groups');
 export const adminTgRemove = (g: string, member: string) => rpc<void>('admin_tg_remove', { g, member });
 export const adminTgTest = (g: string) => rpc<void>('admin_tg_test', { g });
+
+// ---------- MyShows: a friend's public profile, matched to TMDB ----------
+export interface MsHit { sourceId: string; title: string; year: number | null; posterUrl: string | null }
+export interface MsShow { id: number; title: string; original: string; year: number | null; image: string | null; status: 'finished' | 'watching' | 'cancelled' | 'later'; rating: number; watched: number; total: number; match: MsHit | null; candidates: MsHit[] }
+export async function adminMyShows(login: string): Promise<MsShow[]> {
+  const { data, error } = await supabase.functions.invoke('import', { body: { action: 'myshows', login } });
+  if (error) { let msg = error.message; try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* keep */ } throw new Error(msg); }
+  return (data?.shows ?? []) as MsShow[];
+}
