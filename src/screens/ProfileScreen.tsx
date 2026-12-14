@@ -225,6 +225,11 @@ export default function ProfileScreen({ profile, onBack, onProfile, onSettings }
         </section>}
         {page === 'telegram' && <TelegramPanel profile={profile} onProfile={onProfile} friends={friends} />}
         {page === 'import' && <>
+        <div className="card stack-sm">
+          <strong>Imports from friends</strong>
+          <span className="muted small">A friend brought your lists over for you (MyShows, AppSheet)? They come in by themselves once a day — or right now:</span>
+          <button className="btn" onClick={() => window.dispatchEvent(new Event('queued:claim'))}>Check now</button>
+        </div>
         <ImportCard email={profile.email} />
         </>}
         {page === 'tools' && <>

@@ -2,7 +2,7 @@ import Crash from './components/Crash';
 import OfflineBar from './components/OfflineBar';
 import DialogHost from './components/DialogHost';
 import { Brand } from './components/Logo';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, supabaseConfigured } from './lib/supabase';
 import { applyTheme, DEFAULT_SETTINGS, Settings } from './lib/theme';
@@ -42,25 +42,45 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // bring in rows someone imported for you. Automatic: at most once a day per device.
+  // forced (Profile → Import lists → Check now): right away, says so when nothing is waiting.
+  const claimBusy = useRef(false);
+  const claim = (pid: string, force: boolean) => {
+    const claimKey = 'queued.claimedAt.' + pid;
+    let lastClaim = 0; try { lastClaim = Number(localStorage.getItem(claimKey) || 0); } catch { /* ignore */ }
+    if (claimBusy.current || (!force && Date.now() - lastClaim <= 20 * 3600e3)) return;
+    claimBusy.current = true;
+    if (force) setClaiming('Checking…');
+    claimPending().then(async ({ ids, movies, tv, games }) => {
+      if (!movies.length && !tv.length && !games.length) {
+        try { localStorage.setItem(claimKey, String(Date.now())); } catch { /* ignore */ }
+        claimBusy.current = false;
+        if (force) { setClaiming('Nothing waiting for you.'); setTimeout(() => setClaiming(''), 2500); }
+        return;
+      }
+      const mg = groupRows(movies), tg = groupTvRows(tv), gg = groupGameRows(games);
+      setClaiming(`Bringing in ${mg.length + tg.length + gg.length} titles…`);
+      // already-imported titles are skipped, so if this gets interrupted it simply continues next time
+      if (mg.length) await importGroups(mg);
+      if (tg.length) await importGroups(tg);
+      if (gg.length) await importGroups(gg);
+      await ackPending(ids);   // only now the server forgets these rows
+      try { localStorage.setItem(claimKey, String(Date.now())); } catch { /* ignore */ }
+      setClaiming(''); window.location.reload();
+    }).catch(() => { claimBusy.current = false; setClaiming(force ? 'Couldn’t check — try again.' : ''); if (force) setTimeout(() => setClaiming(''), 2500); });
+  };
+  useEffect(() => {
+    const on = () => { if (profile) claim(profile.id, true); };
+    window.addEventListener('queued:claim', on);
+    return () => window.removeEventListener('queued:claim', on);
+  }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!session) { setProfile(null); applyTheme(DEFAULT_SETTINGS); return; }
     loadProfile(session.user.id, session.user.email ?? '')
       .then((p) => { setProfile(p); applyTheme(p.settings);
-        // rows saved for you by someone's import (AppSheet, MyShows): check at most once a day per device
-        const claimKey = 'queued.claimedAt.' + p.id;
-        let lastClaim = 0; try { lastClaim = Number(localStorage.getItem(claimKey) || 0); } catch { /* ignore */ }
-        if (Date.now() - lastClaim > 20 * 3600e3) claimPending().then(async ({ ids, movies, tv, games }) => {
-          if (!movies.length && !tv.length && !games.length) { try { localStorage.setItem(claimKey, String(Date.now())); } catch { /* ignore */ } return; }
-          const mg = groupRows(movies), tg = groupTvRows(tv), gg = groupGameRows(games);
-          setClaiming(`Bringing in ${mg.length + tg.length + gg.length} titles…`);
-          // already-imported titles are skipped, so if this gets interrupted it simply continues next time
-          if (mg.length) await importGroups(mg);
-          if (tg.length) await importGroups(tg);
-          if (gg.length) await importGroups(gg);
-          await ackPending(ids);   // only now the server forgets these rows
-          try { localStorage.setItem(claimKey, String(Date.now())); } catch { /* ignore */ }
-          setClaiming(''); window.location.reload();
-        }).catch(() => setClaiming(''));
+        // rows saved for you by someone's import (AppSheet, MyShows): checked at most once a day per device
+        claim(p.id, false);
       })
       .catch(() => {
         const p = { id: session.user.id, email: session.user.email ?? '', avatar_url: null, settings: DEFAULT_SETTINGS };
