@@ -1424,6 +1424,11 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .bd-grid { grid-template-columns: 1fr; gap: 8px; max-height: 62vh; }
 @media (min-width: 640px) { .bd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .bd-grid .bd-pick { height: auto; aspect-ratio: 16 / 9; }
+/* choosing a background: the whole picture, never cropped (other shapes get dark bars) */
+.bd-preview { height: auto; min-height: 90px; background: #0E0D11; }
+.bd-preview img { position: static; display: block; width: 100%; height: auto; max-height: 340px; object-fit: contain; }
+.bd-grid .bd-pick { background: #0E0D11; }
+.bd-grid .bd-pick img { object-fit: contain; }
 .pp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: 62vh; }
 .bd-pick { border-width: 3px; }
 .pick-src { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 999px; background: rgba(11,11,16,.72); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .3px; }
