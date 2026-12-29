@@ -5,7 +5,7 @@ import { DROPPED_COLOR, PICK_TIERS, TIERS, displayScore, imdbColor, metascoreCol
 import { needsRefresh, diffOverrides, latestLog, localDay, withLocalDay, longDate, metacriticSearch, merged, money, nextPosition, parseNum, releaseText, runtimeText, addonOf } from '../lib/logic';
 import { shortCountries } from '../lib/logic';
 import {
-  type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
+  type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, refreshTitleInfo, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
 } from '../lib/remote';
 import ScoreRing from '../components/ScoreRing';
 import { bookContentOf, deckOf, deckRates, deckSet, type BookContent, type DeckInfo } from '../components/Rows';
@@ -1036,7 +1036,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
           if (item.status === 'backlog' && !item.rewatch) await updateItem(item.id, { status: 'done', up_next: false });
         })(); }} />}
       {quick && <QuickNumber media={game ? 'game' : 'movie'} kind={quick} title={t.title} titleRow={item.title} item={item} onClose={() => setQuick(null)} onSaved={async () => { setQuick(null); await changed(); }} />}
-      {editOpen && <EditDetails kind={book ? 'book' : game ? 'game' : 'movie'} item={item} onClose={() => setEditOpen(false)} onSaved={async () => { setEditOpen(false); await changed(); }}
+      {editOpen && <EditDetails kind={book ? 'book' : game ? 'game' : 'movie'} item={item} onClose={() => setEditOpen(false)} onSaved={async () => { setEditOpen(false); await changed(); }} onRefreshed={() => { changed(); }}
         onDeleted={async () => { await removeFromLibrary(item.id); onChanged(); onClose(); }} />}
     </div>
   );
@@ -1064,7 +1064,7 @@ export function QuickNumber({ media = 'movie', kind, title, item, onClose, onSav
   );
 }
 
-export function EditDetails({ item, onClose, onSaved, onDeleted, kind = 'movie' }: { item: LibItem; onClose: () => void; onSaved: () => void; onDeleted: () => void; kind?: 'movie' | 'tv' | 'game' | 'book' }) {
+export function EditDetails({ item, onClose, onSaved, onDeleted, onRefreshed, kind = 'movie' }: { item: LibItem; onClose: () => void; onSaved: () => void; onDeleted: () => void; onRefreshed?: () => void; kind?: 'movie' | 'tv' | 'game' | 'book' }) {
   const m = merged(item.title, item.overrides);
   const [f, setF] = useState({
     title: m.title, release_date: m.release_date ?? '', runtime: m.runtime ? String(m.runtime) : '', directors: m.directors.join(', '),
@@ -1159,7 +1159,17 @@ export function EditDetails({ item, onClose, onSaved, onDeleted, kind = 'movie' 
       ...(keep.overview ? { overview: keep.overview } : {}), ...(keep.pages ? { pages: keep.pages } : {}), ...(keep.audio_min ? { audio_min: keep.audio_min } : {}),
       ...(kind === 'game' && keep.dlc_hidden ? { dlc_hidden: keep.dlc_hidden } : {}), ...(kind === 'game' && (keep as { steam_appid?: number }).steam_appid !== undefined && !steamReset ? { steam_appid: (keep as { steam_appid?: number }).steam_appid } : {}), ...Object.fromEntries(Object.entries(keep as Record<string, unknown>).filter(([k]) => ['steam_complete_by', 'steam_complete_off', 'steam_hint_off'].includes(k))), /* Steam's own notes survive Save */ ...(kind === 'game' && (keep as { franchise_hidden?: string[] }).franchise_hidden ? { franchise_hidden: (keep as { franchise_hidden?: string[] }).franchise_hidden } : {}), ...((kind === 'game' || kind === 'book') && f.ttb_main && ttbN > 0 ? { ttb_main: Math.round(ttbN * 10) / 10 } : {}) } as never }); setBusy(false); onSaved();
   };
-  const refresh = async () => { setBusy(true); try { if (kind === 'game') await ensureGame(item.title.source_id, true); else if (kind === 'book') { const nt = await ensureBook(bookRef(item.title), true); if (nt.id !== item.title_id) await updateItem(item.id, { title_id: nt.id } as never); } else if (item.title.source === 'imdb') await ensureTitleByImdb(item.title.source_id, true); else await ensureTitle(kind, item.title.source_id, true); setNote('Info updated. Your own edits are kept.'); } catch { setNote('Couldn’t update right now. Try again later.'); } setBusy(false); };
+  const refresh = async () => { setBusy(true); setNote(''); try { if (kind === 'game') await ensureGame(item.title.source_id, true); else if (kind === 'book') { const nt = await ensureBook(bookRef(item.title), true); if (nt.id !== item.title_id) await updateItem(item.id, { title_id: nt.id } as never); } else if (item.title.source === 'imdb') { await ensureTitleByImdb(item.title.source_id, true); setNote('Info updated. Your own edits are kept.'); }
+    else {
+      // movies and shows: say what came in and what the sources don't have yet
+      const { title: nt, notes } = await refreshTitleInfo(kind, item.title.source_id);
+      const ov = (item.overrides ?? {}) as Record<string, unknown>;
+      const got = [nt.metascore != null ? 'Metascore ' + nt.metascore : 'no Metascore yet', nt.imdb_rating != null ? 'IMDb ' + nt.imdb_rating : 'no IMDb rating yet'].join(' · ');
+      const mine = ('metascore' in ov && ov.metascore != null) || ('imdb_rating' in ov && ov.imdb_rating != null) ? ' Your own numbers still show — clear them to use these.' : '';
+      setNote('Updated: ' + got + '.' + mine + (notes?.metacritic && nt.metascore == null ? ' (' + notes.metacritic + ')' : ''));
+    }
+    if (kind === 'game' || kind === 'book' || item.title.source === 'imdb') setNote((n) => n || 'Info updated. Your own edits are kept.');
+    onRefreshed?.(); } catch { setNote('Couldn’t update right now. Try again later.'); } setBusy(false); };
   const clearEdits = async () => { await updateItem(item.id, { overrides: {} }); onSaved(); };
 
   // your own Metascore / IMDb differs from the source's now → "IMDb now: 7.8 · Use it" (drops yours)

@@ -1,27 +1,28 @@
 import { loadMySteam, setSteamConnected } from '../lib/steam';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { Profile } from '../lib/profile';
 import type { Settings } from '../lib/theme';
 import { DuoBook, DuoFriends, DuoHome, DuoMovie, DuoPad, DuoPc, DuoRetro, DuoStats, DuoTv, IconBack, IconMenu, IconSearch } from '../components/Icons';
 import Home from './Home';
 import Welcome from '../components/Welcome';
-import Admin from './Admin';
 import { amAdmin, loadChangelogDb, loadCustomPlatforms, touchSeen } from '../lib/admin';
 import WhatsNew from '../components/WhatsNew';
 import { allEntries, latestVersion, setDbChangelog, unseen } from '../lib/changelog';
 import { registerCustomPlatforms } from '../lib/platforms';
 import { initTips } from '../lib/tips';
 import { supabase } from '../lib/supabase';
-import Friends from './Friends';
 import { normNav } from '../lib/nav';
-import Stats from './Stats';
-import Recap from './Recap';
 import { recapYear } from '../lib/recap';
-import ProfileScreen from './ProfileScreen';
 import Avatar from '../components/Avatar';
 import Movies from './Movies';
 import { useBackLayer } from '../lib/back';
+
+// screens you open now and then load in their own pieces: the app starts with less to read.
+// They're fetched quietly a few seconds after start, so opening them is still instant.
+const loadAdmin = () => import('./Admin'), loadFriends = () => import('./Friends'), loadStats = () => import('./Stats'), loadRecap = () => import('./Recap'), loadProfile = () => import('./ProfileScreen');
+const Admin = lazy(loadAdmin), Friends = lazy(loadFriends), Stats = lazy(loadStats), Recap = lazy(loadRecap), ProfileScreen = lazy(loadProfile);
+const later = (el: ReactNode) => <Suspense fallback={<div className="screen" aria-busy="true" />}>{el}</Suspense>;
 
 type SectionId = 'home' | 'movies' | 'tv' | 'console' | 'pc' | 'retro' | 'books' | 'stats' | 'friends';
 // Each section has its own color: it lights up the bottom-bar icon when the section is open
@@ -68,9 +69,12 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
   const [admin, setAdmin] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   useEffect(() => { touchSeen(); amAdmin().then(setAdmin); }, []);
+  // fetch the screens that load separately a few seconds after start, so the first open has nothing to wait for
+  useEffect(() => { const t = setTimeout(() => { loadFriends(); loadStats(); loadProfile(); loadRecap(); }, 3000); return () => clearTimeout(t); }, []);
+  useEffect(() => { if (admin) loadAdmin(); }, [admin]);
   const [recap, setRecap] = useState<number | null>(null);
   const introEl = <>
-    {recap != null && <Recap year={recap} profile={profile} onClose={() => setRecap(null)} />}
+    {recap != null && later(<Recap year={recap} profile={profile} onClose={() => setRecap(null)} />)}
     {intro === 'welcome' && <Welcome onDone={closeIntro} />}
     {intro === 'news' && <WhatsNew entries={unseen(profile.settings.seenVersion)} onClose={closeIntro} />}
     {newsOpen && <WhatsNew entries={allEntries()} onClose={() => setNewsOpen(false)} />}
@@ -119,8 +123,8 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
   useBackLayer(profileOpen, () => setProfileOpen(false));
   useBackLayer(adminOpen, () => setAdminOpen(false));
 
-  if (adminOpen) return <Admin onBack={() => setAdminOpen(false)} />;
-  if (profileOpen) return <ProfileScreen profile={profile} onBack={() => setProfileOpen(false)} onProfile={onProfile} onSettings={onSettings} />;
+  if (adminOpen) return later(<Admin onBack={() => setAdminOpen(false)} />);
+  if (profileOpen) return later(<ProfileScreen profile={profile} onBack={() => setProfileOpen(false)} onProfile={onProfile} onSettings={onSettings} />);
 
   const nav = (
     <nav className="bottom duo-bar" aria-label="Sections" style={{ '--n': BAR.length, '--i': Math.max(0, BAR.indexOf(section)), '--glide': SECTIONS.find((x) => x.id === section)?.color, ...(section === 'home' ? { '--glide-bg': 'linear-gradient(110deg, rgba(92,222,210,.18), rgba(255,172,150,.18), rgba(156,136,255,.18))' } : {}) } as CSSProperties}>
@@ -148,7 +152,7 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
         ); })}
         {admin && <button className="drawer-item" onClick={() => { setDrawer(false); setAdminOpen(true); }}>Admin</button>}
         <button className="drawer-item" onClick={() => { setDrawer(false); setNewsOpen(true); }}>What’s new</button>
-        <span className="muted small drawer-foot">Queued · v4.35.4</span>
+        <span className="muted small drawer-foot">Queued · v4.36.0</span>
       </nav>
       <button className="drawer-scrim" aria-label="Close menu" onClick={() => setDrawer(false)} />
     </div>
@@ -168,13 +172,13 @@ export default function Shell({ profile, onProfile, onSettings }: Props) {
   );
   if (section === 'friends') return (
     <div className="screen">
-      <Friends profile={profile} onProfile={onProfile} onBack={SIDE('friends') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} />
+      {later(<Friends profile={profile} onProfile={onProfile} onBack={SIDE('friends') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} />)}
       {nav}{drawerEl}{introEl}
     </div>
   );
   if (section === 'stats') return (
     <div className="screen">
-      <Stats settings={profile.settings} onRecap={(y) => setRecap(y)} onBack={SIDE('stats') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} />
+      {later(<Stats settings={profile.settings} onRecap={(y) => setRecap(y)} onBack={SIDE('stats') ? () => go(lastBar) : undefined} onMenu={() => setDrawer(true)} />)}
       {nav}{drawerEl}{introEl}
     </div>
   );

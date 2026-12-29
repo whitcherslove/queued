@@ -2,6 +2,7 @@ import { useWhenBack } from '../lib/useWhenBack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Section, LibItem, LogRow, Mark, SearchHit, SeasonEps, Title } from '../lib/types';
 import type { Settings } from '../lib/theme';
+import { readCache, writeCache } from '../lib/persist';
 import { localDay, needsRefresh, topPosition, merged, dateParts, matchLibrary, moveBy, moveId, newHits, nextPosition, releaseText, runtimeText, sortLogs, splitBacklog } from '../lib/logic';
 import { bookRefFromLink, ensureBook, searchBooks, ensureGame, gameIdBySlug, gameImages, searchGames, addToBacklog, deleteLog, ensureTitle, ensureTitleByImdb, loadEpisodes, loadLibrary, loadLogs, loadMarks, loadShowTitles, refreshEpisodes, removeFromLibrary, resetLogOrder, saveLibraryOrder, saveLogOrder, searchTitles, setUpNext, updateItem } from '../lib/remote';
 import ShowCard, { prefetchShowCard } from './ShowCard';
@@ -116,6 +117,21 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   const [logs, setLogs] = useState<LogRow[]>(cached?.logs ?? []);
   const [loading, setLoading] = useState(!cached);
   useEffect(() => { listCache.set(section, { items, logs, eps: tvEps, marks: tvMarks, tab }); }, [section, items, logs, tvEps, tvMarks, tab]);
+  // first open since the app started: show the list you had last time right away (kept on the device), fresh data replaces it
+  const gotFresh = useRef(false);
+  useEffect(() => {
+    if (cached) return;
+    let off = false;
+    readCache<{ items: LibItem[]; logs: LogRow[]; eps: SeasonEps[]; marks: Mark[]; allGames?: LibItem[] }>('list:' + section).then((c) => {
+      if (off || gotFresh.current || !c || !Array.isArray(c.items) || !Array.isArray(c.logs)) return;
+      // journal rows point at their library item: re-attach (the stored copy has them as plain objects)
+      const byId = new Map(c.items.concat(c.allGames ?? []).map((i) => [i.id, i]));
+      setItems(c.items); setLogs(c.logs.map((l) => ({ ...l, library: byId.get(l.library_id ?? l.library?.id) ?? l.library })));
+      if (c.allGames) setAllGames(c.allGames);
+      setTvEps(c.eps ?? []); setTvMarks(c.marks ?? []); setLoading(false);
+    });
+    return () => { off = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => { if (!notice) return; const tm = setTimeout(() => setNotice(''), 3500); return () => clearTimeout(tm); }, [notice]);
@@ -148,16 +164,22 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
       const byId = new Map(a.map((i) => [i.id, i]));
       // journal rows come without a copy of the title — attach the library item we already have
       const b = lite.filter((l) => byId.has(l.library_id)).map((l) => ({ ...l, library: byId.get(l.library_id)! })) as LogRow[];
+      gotFresh.current = true;
+      let keepItems = a, keepLogs = b, keepAll: LibItem[] | undefined;
       if (isGame) {
         const mine = b.filter((l) => sectionOf((l as LogRow & { platform?: string | null }).platform ?? (l.library as LibItem & { platform?: string | null }).platform ?? '', retro) === gameSection);
-        setItems(a.filter((i) => i.section === gameSection)); setAllGames(a); setLogs(mine); setError('');
+        keepItems = a.filter((i) => i.section === gameSection); keepLogs = mine; keepAll = a;
+        setItems(keepItems); setAllGames(a); setLogs(mine); setError('');
       } else { setItems(a); setLogs(b); setError(''); }
+      let keepEps: SeasonEps[] = [], keepMarks: Mark[] = [];
       if (isTv) {
         // episodes and marks are only needed for shows you're actually watching
         const [e, m] = await tvP!;
-        setTvEps(e); setTvMarks(m);
+        setTvEps(e); setTvMarks(m); keepEps = e; keepMarks = m;
         warmShows(a, b);
       }
+      // for the next start: kept on the device (journal rows without their copy of the item — re-attached on read)
+      writeCache('list:' + section, { items: keepItems, logs: keepLogs.map((l) => ({ ...l, library: undefined, library_id: l.library_id ?? l.library?.id })), allGames: keepAll, eps: keepEps, marks: keepMarks });
     }
     catch (e) { setError('Couldn’t load your lists. Check your connection and pull to refresh.'); }
     setLoading(false);
@@ -595,6 +617,11 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   useBackLayer(!!menu, () => setMenu(null));
   useBackLayer(!!addChoice, () => setAddChoice(null));
   useBackLayer(!!cardId, () => { setCardId(null); setCardTake(false); });
+  // while a card is open the list doesn't reload after every tap (it's heavy and competes with the card):
+  // changes are noted, and the list catches up once, when the card closes
+  const cardDirty = useRef(false);
+  const cardChanged = useCallback(() => { cardDirty.current = true; }, []);
+  useEffect(() => { if (!cardId && cardDirty.current) { cardDirty.current = false; refresh(); } }, [cardId, refresh]);
   useBackLayer(q.length > 0, () => setQ(''));
   useBackLayer(edit, () => setEdit(false));
 
@@ -967,12 +994,12 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
         initialLogs={logs.filter((l) => l.library.id === cardId).map((l) => ({ id: l.id, watched_at: l.watched_at, tier: l.tier, score: l.score, rewatch: l.rewatch, scope: l.scope, season_from: l.season_from, season_to: l.season_to })).sort((a, b) => b.watched_at.localeCompare(a.watched_at))}
         onPrev={cardSeq.indexOf(cardId) > 0 ? () => { setCardEnter('left'); setCardTake(false); setCardPast(false); setCardId(cardSeq[cardSeq.indexOf(cardId) - 1]); } : null}
         onNext={cardSeq.indexOf(cardId) >= 0 && cardSeq.indexOf(cardId) < cardSeq.length - 1 ? () => { setCardEnter('right'); setCardTake(false); setCardPast(false); setCardId(cardSeq[cardSeq.indexOf(cardId) + 1]); } : null}
-        onClose={() => { setCardId(null); setCardTake(false); setCardPast(false); }} onChanged={refresh} />}
+        onClose={() => { setCardId(null); setCardTake(false); setCardPast(false); }} onChanged={cardChanged} />}
       {cardId && !isTv && <MovieCard key={cardId} game={isGame} book={isBook} openPast={cardPast} itemId={cardId} openTake={cardTake} enterFrom={cardEnter}
         onPrev={cardSeq.indexOf(cardId) > 0 ? () => { setCardEnter('left'); setCardTake(false); setCardPast(false); setCardId(cardSeq[cardSeq.indexOf(cardId) - 1]); } : null}
         onNext={cardSeq.indexOf(cardId) >= 0 && cardSeq.indexOf(cardId) < cardSeq.length - 1 ? () => { setCardEnter('right'); setCardTake(false); setCardPast(false); setCardId(cardSeq[cardSeq.indexOf(cardId) + 1]); } : null} initial={items.find((i) => i.id === cardId) ?? (isGame ? allGames.find((i) => i.id === cardId) : undefined) ?? logs.find((l) => l.library.id === cardId)?.library ?? null}
         initialLogs={logs.filter((l) => l.library.id === cardId).map((l) => ({ id: l.id, watched_at: l.watched_at, tier: l.tier, score: l.score, rewatch: l.rewatch })).sort((a, b) => b.watched_at.localeCompare(a.watched_at))}
-        initialOwned={Object.fromEntries(items.map((i) => { const lg = logs.filter((l) => l.library.id === i.id).sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0]; return [i.title.source_id, { id: i.id, status: i.status, up_next: i.up_next, tier: lg?.tier ?? null, score: lg?.score ?? null }]; }))} settings={settings} backlogCount={topPosition(items)} onClose={() => { setCardId(null); setCardTake(false); setCardPast(false); }} onChanged={refresh} onOpenOther={(id, past) => { setCardPast(!!past); setCardTake(false); setCardId(id); }} />}
+        initialOwned={Object.fromEntries(items.map((i) => { const lg = logs.filter((l) => l.library.id === i.id).sort((a, b) => b.watched_at.localeCompare(a.watched_at))[0]; return [i.title.source_id, { id: i.id, status: i.status, up_next: i.up_next, tier: lg?.tier ?? null, score: lg?.score ?? null }]; }))} settings={settings} backlogCount={topPosition(items)} onClose={() => { setCardId(null); setCardTake(false); setCardPast(false); }} onChanged={cardChanged} onOpenOther={(id, past) => { setCardPast(!!past); setCardTake(false); setCardId(id); }} />}
     </div>
   );
 }

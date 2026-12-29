@@ -45,8 +45,15 @@ async function fetchTv(db: any, id: string) {
   const seasons = (m.seasons ?? []).filter((x: any) => x.season_number > 0)
     .map((x: any) => ({ n: x.season_number, name: x.name, air_date: x.air_date || null, episode_count: x.episode_count || 0 }));
   // Metascore: Metacritic first (it's the source — OMDb repeats it late), OMDb's only when Metacritic has none
-  const mcTv = await metacritic(db, 'tv', m.name, m.first_air_date ? Number(m.first_air_date.slice(0, 4)) : null).catch(() => null);
+  const today = new Date().toISOString().slice(0, 10);
+  const lastAired = Math.max(0, ...seasons.filter((x: any) => x.air_date && x.air_date <= today).map((x: any) => x.n)) || null;
+  const mcTv = await metacritic(db, 'tv', m.name, m.first_air_date ? Number(m.first_air_date.slice(0, 4)) : null, lastAired).catch(() => null);
   if (mcTv?.score != null) sc.metascore = mcTv.score;
+  // a source that fails or has nothing this time never wipes a score found before
+  const { data: prev } = await db.from('titles').select('metascore, imdb_rating, data').eq('kind', 'tv').eq('source', 'tmdb').eq('source_id', String(m.id)).maybeSingle();
+  if (sc.metascore == null && prev?.metascore != null) sc.metascore = prev.metascore;
+  if (sc.imdb == null && prev?.imdb_rating != null) sc.imdb = prev.imdb_rating;
+  lastNotes = { metacritic: mcTv?.score != null ? null : mcNote || null, imdb: sc.imdb == null ? (imdbId ? 'IMDb (OMDb) has no rating yet' : 'No IMDb id on TMDB yet') : null };
   const row = {
     kind: 'tv', source: 'tmdb', source_id: String(m.id), imdb_id: imdbId, title: m.name,
     release_date: m.first_air_date || null, year: m.first_air_date ? Number(m.first_air_date.slice(0, 4)) : null,
@@ -55,7 +62,7 @@ async function fetchTv(db: any, id: string) {
     overview: m.overview || null, poster_url: m.poster_path ? IMG + 'w342' + m.poster_path : null, backdrop_url: m.backdrop_path ? IMG + 'w1280' + m.backdrop_path : null,
     metascore: sc.metascore, imdb_rating: sc.imdb,
     data: {
-      mc_url: mcTv?.url ?? null,
+      mc_url: mcTv?.url ?? prev?.data?.mc_url ?? null,
       status: m.status, network: (m.networks ?? [])[0]?.name ?? null, seasons, number_of_episodes: m.number_of_episodes ?? null,
       specials: ((m.seasons ?? []).find((x: any) => x.season_number === 0)?.episode_count) || 0,
       last_air_date: m.last_air_date ?? null,
@@ -159,7 +166,9 @@ async function mcPageScore(kind: string, slug: string): Promise<number | null> {
   return null;
 }
 let mcNote = '';
-async function metacritic(db: any, kind: 'game' | 'movie' | 'tv', title: string, year: number | null): Promise<{ score: number | null; url: string } | null> {
+/** What the last refresh couldn't find (shown after "Update the info"). */
+let lastNotes: { metacritic: string | null; imdb: string | null } | null = null;
+async function metacritic(db: any, kind: 'game' | 'movie' | 'tv', title: string, year: number | null, season?: number | null): Promise<{ score: number | null; url: string } | null> {
   mcNote = '';
   const key = await mcKey(db);
   const r = await mcFetch(`https://backend.metacritic.com/finder/metacritic/search/${encodeURIComponent(title)}/web?apiKey=${key}&offset=0&limit=12&mcoTypeId=${MC_TYPE[kind].id}`);
@@ -176,6 +185,8 @@ async function metacritic(db: any, kind: 'game' | 'movie' | 'tv', title: string,
   // nothing from the search: try the page Metacritic would have for that name
   if (!slug) slug = title.toLowerCase().replace(/['’.]/g, '').replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   if (score === null) score = await mcPageScore(kind, slug);
+  // TV: Metacritic scores seasons — a new show often has a score only on its season page
+  if (score === null && kind === 'tv' && season) score = await mcPageScore(kind, slug + '/season-' + season);
   if (score === null) { mcNote = mcNote || 'Metacritic: no score for "' + title + '"'; return null; }
   return { score, url: `https://www.metacritic.com/${MC_TYPE[kind].path}/${slug}/` };
 }
@@ -262,8 +273,9 @@ Deno.serve(async (req) => {
       if (!sid) return Response.json({ error: 'Not found' }, { status: 404, headers: CORS });
       const { data: cached } = await db.from('titles').select('*').eq('kind', 'tv').eq('source', 'tmdb').eq('source_id', String(sid)).maybeSingle();
       if (cached && !body.force && (ended(cached) || !stale(cached.fetched_at, 12))) return Response.json({ title: cached }, { headers: CORS });
+      lastNotes = null;
       const t = await fetchTv(db, String(sid));
-      return Response.json({ title: t }, { headers: CORS });
+      return Response.json({ title: t, notes: lastNotes }, { headers: CORS });
     }
     if (body.action === 'images') {
       const r = await tmdbFetch('/' + (body.kind === 'tv' ? 'tv' : 'movie') + '/' + body.sourceId + '/images', { include_image_language: 'en,null' });
@@ -345,6 +357,12 @@ Deno.serve(async (req) => {
     let mcUrl: string | null = null;
     // Metascore: Metacritic first (it's the source — OMDb repeats it late), OMDb's only when Metacritic has none
     { const mc = await metacritic(db, 'movie', m.title, m.release_date ? Number(m.release_date.slice(0, 4)) : null).catch(() => null); if (mc) { if (mc.score != null) metascore = mc.score; mcUrl = mc.url; } }
+    const mcMiss = metascore == null ? mcNote || 'Metacritic: no score yet' : null;
+    // a source that fails or has nothing this time never wipes a score found before
+    if (metascore == null && cached?.metascore != null) metascore = cached.metascore;
+    if (imdbRating == null && cached?.imdb_rating != null) imdbRating = cached.imdb_rating;
+    if (!mcUrl && cached?.data?.mc_url) mcUrl = cached.data.mc_url;
+    const movieNotes = { metacritic: metascore == null ? mcMiss : null, imdb: imdbRating == null ? (imdbId ? 'IMDb (OMDb) has no rating yet' : 'No IMDb id on TMDB yet') : null };
     // digital release (TMDB type 4): the US date, else the earliest anywhere
     const digital = (() => {
       const all: { c: string; d: string }[] = [];
@@ -378,7 +396,7 @@ Deno.serve(async (req) => {
     };
     const { data, error } = await db.from('titles').upsert(row, { onConflict: 'kind,source,source_id' }).select('*').single();
     if (error) return Response.json({ error: error.message }, { status: 500, headers: CORS });
-    return Response.json({ title: data }, { headers: CORS });
+    return Response.json({ title: data, notes: movieNotes }, { headers: CORS });
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500, headers: CORS });
   }

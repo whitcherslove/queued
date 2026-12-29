@@ -26,7 +26,8 @@ import { activityFeed, answerCoop, myCoopInvites, type Activity, type CoopInvite
 import Avatar from '../components/Avatar';
 import Tip from '../components/Tip';
 import MovieCard from './MovieCard';
-import ShowCard from './ShowCard';
+import ShowCard, { prefetchShowCard } from './ShowCard';
+import { readCache, writeCache } from '../lib/persist';
 
 /** last Home data, so coming back shows it at once while fresh data loads */
 let friendsCache: Activity[] | null = null;
@@ -48,8 +49,11 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
   const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useBackLayer(!!open, () => setOpen(null));
+  // a show's card starts loading as your finger touches it — it opens whole, without a wait
+  const pf = (it: LibItem) => { if (kindOf(it) === 'tv') prefetchShowCard(it.id, it.title_id); };
   const today = todayIso();
 
+  const homeFresh = useRef(false);   // fresh data arrived → the stored copy is no longer shown
   const load = useCallback(async () => {
     try {
       const all = await loadEverything();
@@ -61,11 +65,31 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
       const [e, m] = await Promise.all([loadEpisodes(watching.map((i) => i.title_id)).catch(() => []), loadMarks(watching.map((i) => i.id)).catch(() => [])]);
       setEps(e as SeasonEps[]); setMarks(m as Mark[]);
       homeCache = { items: its, logs: all.logs.map((l) => ({ ...l, library: byId.get(l.library_id) ?? l.library })), eps: e as SeasonEps[], marks: m as Mark[] };
+      homeFresh.current = true;
+      // for the next start: kept on the device (journal rows without their copy of the item — re-attached on read)
+      writeCache('home', { items: its, logs: all.logs.map((l) => ({ ...l, library: undefined })), eps: e, marks: m });
     } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
   useWhenBack(() => { load(); });   // back after a while: fresh data (another device, friends)
+  // changes made in an open card: Home catches up once, when the card closes
+  const cardDirty = useRef(false);
+  const cardChanged = useCallback(() => { cardDirty.current = true; }, []);
+  useEffect(() => { if (!open && cardDirty.current) { cardDirty.current = false; load(); } }, [open, load]);
   const [fEvents, setFEvents] = useState<Activity[]>(friendsCache ?? []);
+  // first open since the app started: Home as you left it (kept on the device), fresh data replaces it
+  useEffect(() => {
+    if (homeCache) return;
+    let off = false;
+    readCache<{ items: LibItem[]; logs: LogRow[]; eps: SeasonEps[]; marks: Mark[] }>('home').then((c) => {
+      if (off || homeFresh.current || !c || !Array.isArray(c.items) || !Array.isArray(c.logs)) return;
+      const byId = new Map(c.items.map((i) => [i.id, i]));
+      const lg = c.logs.map((l) => ({ ...l, library: byId.get(l.library_id) ?? l.library })).filter((l) => l.library);
+      setItems(c.items); setLogs(lg); setEps(c.eps ?? []); setMarks(c.marks ?? []); setLoading(false);
+    });
+    readCache<Activity[]>('home-friends').then((f) => { if (!off && Array.isArray(f) && !friendsCache) setFEvents((cur) => (cur.length ? cur : f)); });
+    return () => { off = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // "played together" invites — right on Home, so they're not missed
   const [coopInv, setCoopInv] = useState<CoopInvite[]>([]);
   useEffect(() => {
@@ -79,7 +103,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
     setCoopInv((l) => l.filter((x) => x.id !== c.id));
     try { await answerCoop(c.id, yes); if (yes) { load(); notify('Added to Playing ✓'); } } catch { setCoopInv((l) => [c, ...l]); notify(navigator.onLine ? 'Couldn’t answer — try again' : 'You’re offline'); }
   };
-  useEffect(() => { activityFeed().then((a) => { const x = a.filter((e) => !e.mine).slice(0, 12); friendsCache = x; setFEvents(x); }).catch(() => undefined); }, []);
+  useEffect(() => { activityFeed().then((a) => { const x = a.filter((e) => !e.mine).slice(0, 12); friendsCache = x; setFEvents(x); writeCache('home-friends', x); }).catch(() => undefined); }, []);
 
   // --- Continue: shows with an episode ready, games in progress
   const STATE_ORDER: Record<string, number> = { progress: 0, newSeason: 1, lastChance: 2, caughtUp: 3 };
@@ -363,7 +387,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
           <section key={title} className={'panel kind-' + title.toLowerCase()}>
             <div className="panel-head"><span className="ph-icon">{title === 'Shows' ? <DuoTvMini /> : title === 'Books' ? <FormatIcon f="paper" /> : Ico.play}</span><span>{title === 'Shows' ? 'Watching' : title === 'Games' ? 'Playing' : 'Reading'}</span><span className="count-badge">{list.length}</span></div>
             {list.slice(0, 1).map(({ it, p }) => (
-              <div key={it.id} className="spot in-panel" role="button" tabIndex={0} onClick={() => setOpen({ id: it.id, kind: kindOf(it) })} onKeyDown={(e) => { if (e.key === 'Enter') setOpen({ id: it.id, kind: kindOf(it) }); }}>
+              <div key={it.id} className="spot in-panel" role="button" tabIndex={0} onClick={() => setOpen({ id: it.id, kind: kindOf(it) })} onPointerDown={() => pf(it)} onKeyDown={(e) => { if (e.key === 'Enter') setOpen({ id: it.id, kind: kindOf(it) }); }}>
                 {bg(it) && <img className={it.title.backdrop_url ? '' : 'blur'} src={bg(it)!} alt="" />}
                 {!it.title.backdrop_url && it.title.poster_url && <img className="spot-book" src={it.title.poster_url} alt="" />}
                 <div className="spot-shade" />
@@ -379,7 +403,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
               </div>
             ))}
             {list.slice(1).map(({ it, p }) => (
-              <button key={it.id} className="ticket" onClick={() => setOpen({ id: it.id, kind: kindOf(it) })}>
+              <button key={it.id} className="ticket" onClick={() => setOpen({ id: it.id, kind: kindOf(it) })} onPointerDown={() => pf(it)}>
                 <span className="ticket-img">{bg(it) ? <img className={it.title.backdrop_url ? '' : 'blur'} src={bg(it)!} alt="" /> : null}</span>
                 <span className="ticket-body">
                   <span className="row-title ellipsis">{it.title.title}</span>
@@ -419,7 +443,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
               <button className="btn grow" disabled={!filtered.length} onClick={random}>🎲 {pick && !pick.why ? 'Again' : 'Random'}</button>
               <button className="btn primary grow" disabled={picking || !filtered.length} onClick={askAI}>{picking ? 'Thinking…' : '✦ Ask AI'}</button>
             </div>
-            {pickItem && <button className="home-item tn-pick" onClick={() => setOpen({ id: pickItem.id, kind: kindOf(pickItem) })}>
+            {pickItem && <button className="home-item tn-pick" onClick={() => setOpen({ id: pickItem.id, kind: kindOf(pickItem) })} onPointerDown={() => pf(pickItem)}>
               <Poster t={pickItem.title} w={52} h={76} />
               <span className="grow"><span className="row-title">{pickItem.title.title}</span><span className="muted small">{SEC_LABEL[pickItem.section]}{pickItem.title.year ? ' · ' + pickItem.title.year : ''}{pickItem.up_next ? ' · Up next' : ''}</span>{pick?.why && <span className="small tn-why">{pick.why}</span>}</span>
             </button>}
@@ -437,7 +461,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
           </button>
           {readyOpen && readyKinds.length > 0 && <div className="seg">{(['All', ...readyKinds] as ('All' | ReadyRow['kind'])[]).map((k) => <button key={k} className={readyKind === k ? 'on' : ''} onClick={() => { setReadyKind(k); setReadyAll(false); }}>{k}{k !== 'All' ? ' ' + ready.filter((r) => r.kind === k).length : ''}</button>)}</div>}
           {(readyOpen ? (readyAll ? readyList : readyList.slice(0, 6)) : featured).map((x) => (
-            <button key={x.it.id} className="ticket" onClick={() => setOpen({ id: x.it.id, kind: kindOf(x.it) })}>
+            <button key={x.it.id} className="ticket" onClick={() => setOpen({ id: x.it.id, kind: kindOf(x.it) })} onPointerDown={() => pf(x.it)}>
               <span className="ticket-img">{bg(x.it) ? <img className={x.it.title.backdrop_url ? '' : 'blur'} src={bg(x.it)!} alt="" /> : null}</span>
               <span className="ticket-body">
                 <span className="row-title ellipsis">{x.it.title.title}</span>
@@ -456,7 +480,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
           <div className="panel-head"><span className="ph-icon">{Ico.check}</span><span>Recently finished</span></div>
           <div className="home-strip">
             {recent.map((l) => { const tr = tierOf(l.tier); const it = l.library; const ss = it.section === 'tv' ? seasonsName(logSeasons(l)) : ''; return (
-              <button key={l.id} className="fin-card" onClick={() => setOpen({ id: it.id, kind: kindOf(it) })} aria-label={it.title.title}>
+              <button key={l.id} className="fin-card" onClick={() => setOpen({ id: it.id, kind: kindOf(it) })} onPointerDown={() => pf(it)} aria-label={it.title.title}>
                 <span className="fin-img">{bg(it) && <img className={it.title.backdrop_url ? '' : 'blur'} src={bg(it)!} alt="" />}<span className="fin-shade" /><span className="fin-when">{ago(l.watched_at)}</span></span>
                 <span className="fin-cover"><Poster t={it.title} w={52} h={76} /></span>
                 <span className="fin-body">
@@ -495,7 +519,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
           {justOut.length > 0 && <>
             <span className="cu-month just">Just out</span>
             {justOut.map((c) => (
-              <button key={'j' + c.it.id + c.date} className="cu-row just" onClick={() => setOpen({ id: c.it.id, kind: kindOf(c.it) })}>
+              <button key={'j' + c.it.id + c.date} className="cu-row just" onClick={() => setOpen({ id: c.it.id, kind: kindOf(c.it) })} onPointerDown={() => pf(c.it)}>
                 <span className="cu-date out"><b>{new Date(c.date).getDate()}</b><span>{new Date(c.date).toLocaleDateString('en-GB', { month: 'short' })}</span></span>
                 <Poster t={c.it.title} w={34} h={50} />
                 <span className="grow"><span className="row-title ellipsis">{c.it.title.title}</span><span className="muted small ellipsis">{SEC_LABEL[c.it.section]} · {c.what}</span></span>
@@ -509,7 +533,7 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
             const days = Math.round((new Date(c.date).getTime() - new Date(today).getTime()) / 864e5);
             return (<div key={c.it.id + c.date} className="stack-0">
               {mon !== prevMon && i > 0 && <span className="cu-month">{mon}</span>}
-              <button className="cu-row" onClick={() => setOpen({ id: c.it.id, kind: kindOf(c.it) })}>
+              <button className="cu-row" onClick={() => setOpen({ id: c.it.id, kind: kindOf(c.it) })} onPointerDown={() => pf(c.it)}>
                 <span className="cu-date"><b>{d.getDate()}</b><span>{d.toLocaleDateString('en-GB', { month: 'short' })}</span></span>
                 <Poster t={c.it.title} w={34} h={50} />
                 <span className="grow"><span className="row-title ellipsis">{c.it.title.title}</span>
@@ -575,9 +599,9 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
       {open && <Tip id="card" delay={1400} />}
 
       {open?.kind === 'tv' && <ShowCard key={open.id} itemId={open.id} initial={items.find((i) => i.id === open.id) ?? null} settings={settings} topPos={0}
-        onClose={() => setOpen(null)} onChanged={load} />}
+        onClose={() => setOpen(null)} onChanged={cardChanged} />}
       {open && open.kind !== 'tv' && <MovieCard key={open.id} game={open.kind === 'game'} book={open.kind === 'book'} itemId={open.id} initial={items.find((i) => i.id === open.id) ?? null} initialLogs={cardLogs(logs, open.id)} settings={settings} backlogCount={0}
-        onClose={() => setOpen(null)} onChanged={load} onOpenOther={(id) => { const it = items.find((i) => i.id === id); setOpen({ id, kind: it ? kindOf(it) : open.kind }); }} />}
+        onClose={() => setOpen(null)} onChanged={cardChanged} onOpenOther={(id) => { const it = items.find((i) => i.id === id); setOpen({ id, kind: it ? kindOf(it) : open.kind }); }} />}
     </div>
   );
 }

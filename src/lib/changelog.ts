@@ -1,9 +1,18 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.35';
+export const APP_VERSION = '4.36';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.36',
+    title: 'Snappier',
+    items: [
+      { icon: '⚡', title: 'Opens at once', text: 'Queued now opens on what you saw last time and freshens it up in the background — no waiting on an empty screen.' },
+      { icon: '📺', title: 'Show cards in one go', text: 'A show’s card appears whole, like a movie’s, instead of filling in bit by bit. Switches and ratings in cards change the moment you tap them.' },
+      { icon: '🔄', title: '“Update the info” says what it found', text: 'In Edit details it now refreshes the card and tells you the Metascore and IMDb rating it got — or that the sites don’t have them yet. A new show’s Metascore is also looked up on its season page.' }
+    ]
+  },
   {
     version: '4.35',
     title: 'Tidier settings',

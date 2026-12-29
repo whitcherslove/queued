@@ -7,6 +7,14 @@ export async function searchTitles(q: string, kind: 'movie' | 'tv'): Promise<Sea
   return (data?.results ?? []) as SearchHit[];
 }
 
+/** "Update the info": fetch a movie or show again and say what the sources still don't have. */
+export async function refreshTitleInfo(kind: 'movie' | 'tv', sourceId: string): Promise<{ title: Title; notes: { metacritic: string | null; imdb: string | null } | null }> {
+  const { data, error } = await supabase.functions.invoke('title', { body: { kind, sourceId, force: true } });
+  if (error) throw error;
+  if (!data?.title) throw new Error(data?.error || 'No title returned');
+  return { title: data.title as Title, notes: data.notes ?? null };
+}
+
 export async function ensureTitle(kind: 'movie' | 'tv', sourceId: string, force = false): Promise<Title> {
   const { data, error } = await supabase.functions.invoke('title', { body: { kind, sourceId, force } });
   if (error) throw error;

@@ -25,14 +25,20 @@ import { usePress } from '../lib/press';
 import { useLongPress } from '../lib/longpress';
 import { EditDetails, QuickNumber, EYE_PLUS_ICON as EYE_PLUS, EXT_ICON as EXT, tierOfId as tierOf } from './MovieCard';
 
-type ShowCardData = { it: LibItem; lg: ItemLog[]; ch: ChatMsg[]; ep: SeasonEps[]; mk: Mark[]; rt: SeasonRating[] };
+type ShowCardData = { it: LibItem; lg: ItemLog[]; ch: ChatMsg[]; ep: SeasonEps[]; mk: Mark[]; rt: SeasonRating[]; chP?: Promise<ChatMsg[]> };
 const showCardCache = new Map<string, ShowCardData>();
 const showCardLoading = new Map<string, Promise<ShowCardData>>();
 async function fetchShowCard(itemId: string, titleId?: string): Promise<ShowCardData> {
-  const [it, lg, ch, ep0, mk, rt] = await Promise.all([loadItem(itemId), loadItemLogs(itemId), loadChat(itemId), titleId ? loadEpisodes([titleId]) : Promise.resolve(null), loadMarks([itemId]), loadSeasonRatings(itemId)]);
+  // the chat isn't waited for: the card opens without it, and it comes in a moment later (only the AI block shows it)
+  const chP = loadChat(itemId).catch(() => [] as ChatMsg[]);
+  const [it, lg, ep0, mk, rt] = await Promise.all([loadItem(itemId), loadItemLogs(itemId), titleId ? loadEpisodes([titleId]) : Promise.resolve(null), loadMarks([itemId]), loadSeasonRatings(itemId)]);
   const ep = ep0 ?? await loadEpisodes([it.title_id]);
-  const d = { it, lg, ch, ep, mk, rt }; showCardCache.set(itemId, d); return d;
+  const d: ShowCardData = { it, lg, ch: showCardCache.get(itemId)?.ch ?? [], ep, mk, rt, chP };
+  chP.then((ch) => { const c = showCardCache.get(itemId); if (c) showCardCache.set(itemId, { ...c, ch }); });
+  showCardCache.set(itemId, d); return d;
 }
+/** Episode lists differ in a way you'd see (new episodes, dates, names)? */
+const epSig = (ep: SeasonEps[]) => JSON.stringify(ep.map((s) => [s.season, s.air_date, (s.episodes ?? []).map((e) => [e.n, e.air_date, e.name, e.runtime])]).sort());
 /** Start loading a show's card as soon as your finger touches its row — by the time it opens, it's there. */
 export function prefetchShowCard(itemId: string, titleId?: string) {
   if (showCardCache.has(itemId) || showCardLoading.has(itemId)) return;
@@ -129,23 +135,34 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
 
   const reload = useCallback(async () => {
     // everything in parallel (we already know the show from the list), so the card appears in one go
-    const { it, lg, ch, ep, mk, rt } = await (showCardLoading.get(itemId) ?? fetchShowCard(itemId, initial?.title_id));
+    const { it, lg, ch, ep, mk, rt, chP } = await (showCardLoading.get(itemId) ?? fetchShowCard(itemId, initial?.title_id));
     setItem(it); setLogs(lg); setChat(ch); setEps(ep); setMarksState(mk); setRatings(rt); setReady(true);
+    chP?.then(setChat);
     return { it, ep };
   }, [itemId]);
   useEffect(() => {
     reload().then(async ({ it, ep }) => {
-      // also: shows saved before specials existed (no "specials" mark yet), or with specials not loaded yet
+      // running shows (and old saves without specials): check TMDB quietly — the card changes only if something did
       const sp = (it.title.data as { specials?: number } | null)?.specials;
       const need = ep.length < seasonsOf(it.title).length || !isEnded(it.title) || sp === undefined || (sp > 0 && !ep.some((e) => e.season === 0));
-      if (need) { await refreshEpisodes([it.title.source_id]); await reload(); onChanged(); }
+      if (!need) return;
+      await refreshEpisodes([it.title.source_id]);
+      const [it2, ep2] = await Promise.all([loadItem(itemId), loadEpisodes([it.title_id])]);
+      const titleChanged = JSON.stringify(it2.title) !== JSON.stringify(it.title);
+      const epChanged = epSig(ep2) !== epSig(ep);
+      if (!titleChanged && !epChanged) return;
+      if (titleChanged) setItem((cur) => (cur ? { ...cur, title: it2.title } : it2));
+      if (epChanged) setEps(ep2);
+      const c = showCardCache.get(itemId); if (c) showCardCache.set(itemId, { ...c, it: { ...c.it, title: it2.title }, ep: ep2 });
+      onChanged();
     }).catch(() => setError('Couldn’t load this show.'));
   }, [reload]);
 
   const t = useMemo(() => (item ? merged(item.title, item.overrides) : null), [item]);
   const epHandler = useRef<(k: string) => void>(() => {});
   const epPress = useLongPress((k) => epHandler.current(k));
-  if (!item || !t) return <div className="card-screen"><div className="card-loading">{error || 'Loading…'}</div></div>;
+  // the card appears in one go once everything is here (like movies): no half page that fills in
+  if (!item || !t || !ready) return <div className="card-screen"><div className="card-loading">{error || 'Loading…'}</div></div>;
 
   const picked = specialsOf(item);
   const epsView = mergeSpecials(eps, picked);   // seasons with your picked specials inside
@@ -385,8 +402,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
         </div>
       </div>
 
-      {!ready && <div className="card-wait" aria-live="polite"><span className="spinner" aria-hidden="true" /><span className="sr">Loading</span></div>}
-      <div className={'card-body' + (ready ? ' shown' : ' hidden-until-ready')} aria-busy={!ready}>
+      <div className="card-body">
         {error && <p className="error" role="alert">{error}</p>}
         {isPlaying && p.nextEp && (
           <div className="next-ep card">
@@ -801,7 +817,7 @@ export default function ShowCard({ openPast, itemId, initial, initialLogs, setti
         </div>
       )}
       {quick && <QuickNumber media="tv" kind={quick} title={t.title} titleRow={item.title} item={item} onClose={() => setQuick(null)} onSaved={async () => { setQuick(null); await changed(); }} />}
-      {editOpen && <EditDetails kind="tv" item={item} onClose={() => setEditOpen(false)} onSaved={async () => { setEditOpen(false); await changed(); }} onDeleted={async () => { await removeFromLibrary(item.id); onChanged(); onClose(); }} />}
+      {editOpen && <EditDetails kind="tv" item={item} onClose={() => setEditOpen(false)} onSaved={async () => { setEditOpen(false); await changed(); }} onRefreshed={() => { changed(); }} onDeleted={async () => { await removeFromLibrary(item.id); onChanged(); onClose(); }} />}
     </div>
   );
 }
