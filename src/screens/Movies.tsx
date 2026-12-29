@@ -849,7 +849,13 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
       {menu && (() => {
         const { item, log } = menu; const t = item.title; const isBack = item.status === 'backlog';
         const close = () => setMenu(null);
-        const run = (fn: () => Promise<void>) => async () => { try { await fn(); } catch (e) { const m = (e as { message?: string } | null)?.message; setError('Something went wrong. Try again.' + (m ? ' (' + m + ')' : '')); } close(); refresh(); };
+        // the menu closes at once and the row changes at once (when we know how); the list then quietly catches up with the server
+        const run = (fn: () => Promise<void>, patch?: Partial<LibItem>) => async () => {
+          close();
+          if (patch) setItems((xs) => xs.map((x) => (x.id === item.id ? { ...x, ...patch } : x)));
+          try { await fn(); } catch (e) { const m = (e as { message?: string } | null)?.message; setError('Something went wrong. Try again.' + (m ? ' (' + m + ')' : '')); }
+          refresh();
+        };
         const itemLogs = logs.filter((l) => l.library.id === item.id);
         return (
           <div className="sheet-wrap">
@@ -871,7 +877,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
                 <div className="action-list">
                   <button role="menuitem" onClick={() => { close(); setCardTake(false); setCardPast(false); setCardSeq(currentSeq()); setCardEnter(null); setCardId(item.id); }}>Open</button>
                   {isBack && !isTv && <button role="menuitem" onClick={() => { close(); setCardTake(true); setCardPast(false); setCardSeq(currentSeq()); setCardEnter(null); setCardId(item.id); }}>{isGame ? 'Start playing…' : isBook ? 'Start reading…' : 'Mark as watched…'}</button>}
-                  {(isBack || (isTv && item.status === 'done')) && <button role="menuitem" onClick={run(async () => { await setUpNext(item.id, !item.up_next, topPosition(items)); })}>{item.up_next ? 'Remove from Up next' : 'Add to Up next'}</button>}
+                  {(isBack || (isTv && item.status === 'done')) && <button role="menuitem" onClick={run(async () => { await setUpNext(item.id, !item.up_next, topPosition(items)); }, { up_next: !item.up_next })}>{item.up_next ? 'Remove from Up next' : 'Add to Up next'}</button>}
                   {isPlay && item.status === 'playing' && <button role="menuitem" onClick={() => { close(); setCardTake(false); setCardPast(false); setCardSeq(currentSeq()); setCardEnter(null); setCardId(item.id); }}>Finished…</button>}
                   {!isBack && item.status !== 'playing' && <button role="menuitem" onClick={() => { close(); setCardTake(true); setCardPast(false); setCardSeq(currentSeq()); setCardEnter(null); setCardId(item.id); }}>Change rating…</button>}
                   {!isBack && !isTv && <button role="menuitem" onClick={run(async () => { await updateItem(item.id, { status: 'backlog', rewatch: true, score: null, position: topPosition(items) }); })}>{isGame ? 'Replay → Backlog' : isBook ? 'Reread → Backlog' : 'Log a rewatch → Backlog'}</button>}

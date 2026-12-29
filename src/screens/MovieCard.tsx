@@ -175,6 +175,11 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
     setOwned(await findOwnedBySource(parts.map((p) => p.sourceId), 'movies'));
   }, [itemId]);
   useEffect(() => { reload().catch(() => setError(game ? 'Couldn’t load this game.' : book ? 'Couldn’t load this book.' : 'Couldn’t load this movie.')); }, [reload]);
+  /** After a change: only the title's row and its entries (chat and the collection don't change) — one round trip. */
+  const reloadLight = useCallback(async () => {
+    const [it, lg] = await Promise.all([loadItem(itemId), loadItemLogs(itemId)]);
+    setItem(it); setLogs(lg);
+  }, [itemId]);
 
   const t = useMemo(() => (item ? merged(item.title, item.overrides) : null), [item]);
   const last = latestLog(logs);
@@ -196,17 +201,19 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
   const [contentBusy, setContentBusy] = useState(false);
   if (!item || !t) return <div className="card-screen"><div className="card-loading">{error || 'Loading…'}</div></div>;
 
-  const changed = async () => { await reload(); onChanged(); };
+  const changed = async () => { await reloadLight(); onChanged(); };
   const guard = (fn: () => Promise<void>) => async () => { try { setError(''); await fn(); await changed(); } catch (e) { const m = (e as { message?: string } | null)?.message; setError('Something went wrong. Try again.' + (m ? ' (' + m + ')' : '')); } };
 
   // Ratings only change your latest viewing. Viewings are created by Watched / Watched before / Drop, deleted only in Viewings.
   const pickTier = (id: string) => { if (!take) return; const l = take, v = l.tier === id ? null : id; optimistic(() => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, tier: v } : x))), () => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, tier: l.tier } : x))), () => updateLog(l.id, { tier: v })); };
   const setScore = (v: number | null) => { setPreview(undefined); if (!take) return; const l = take; optimistic(() => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, score: v } : x))), () => setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, score: l.score } : x))), () => updateLog(l.id, { score: v })); };
 
-  const setDate = (d: string) => guard(async () => {
+  const setDate = (d: string) => {
     if (!take || !d) return;
-    await updateLog(take.id, { watched_at: withLocalDay(take.watched_at, d) });
-  })();
+    const l = take, at = withLocalDay(l.watched_at, d);
+    setLogs((ls) => ls.map((x) => (x.id === l.id ? { ...x, watched_at: at } : x)));
+    guard(async () => { await updateLog(l.id, { watched_at: at }); })();
+  };
 
   // the Rewatch switch in My take is about your latest viewing (was it a rewatch?)
   const rewOn = !!take?.rewatch;
@@ -275,7 +282,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
     );
     const withIds = ((lp ? (lp as { coop_with?: string[] | null }).coop_with : (gItem as { coop_with?: string[] | null }).coop_with) ?? []) as string[];
     return <>
-      <ListRow icon={Ico.coop} label="Co-op" onClick={guard(async () => { if (lp) await updateLog(lp.id, { coop: !coopOn } as never); else await updateItem(item.id, { coop: !coopOn } as never); })}><span className={'switch' + (coopOn ? ' on-green' : '')}><span /></span></ListRow>
+      <ListRow icon={Ico.coop} label="Co-op" onClick={() => { const v = !coopOn; if (lp) setLogs((ls) => ls.map((y) => (y.id === lp.id ? { ...y, coop: v } as typeof y : y))); else setItem({ ...item, coop: v } as typeof item); guard(async () => { if (lp) await updateLog(lp.id, { coop: v } as never); else await updateItem(item.id, { coop: v } as never); })(); }}><span className={'switch' + (coopOn ? ' on-green' : '')}><span /></span></ListRow>
       {coopOn && <ListRow icon={<span className="coop-icon">{Ico.coop}</span>} label="With" onClick={() => setCoopPick({ log: lp ? lp.id : null, ids: withIds })}>
         <span className="li-value ellipsis">{withIds.length ? withIds.map((id) => coopNames[id] ?? 'friend').join(', ') : 'Pick friends'} ›</span></ListRow>}
       {/* only invites you sent have a status; someone who invited you (or was added before invites existed) shows none */}
@@ -313,7 +320,7 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
       <ListRow icon={<FormatIcon f={cur} size={18} />} label="Format">
         <span className="fmt-seg" role="radiogroup" aria-label="Format">
           {FORMATS.map((f) => <button key={f.key} role="radio" aria-checked={cur === f.key} className={cur === f.key ? 'on' : ''}
-            onClick={() => guard(async () => { if (lf) await updateLog(lf.id, { format: f.key } as never); else await updateItem(item.id, { format: f.key, position_at: null } as never); })()}>{f.label}</button>)}
+            onClick={() => { if (lf) setLogs((ls) => ls.map((y) => (y.id === lf.id ? { ...y, format: f.key } as typeof y : y))); else setItem({ ...item, format: f.key } as typeof item); guard(async () => { if (lf) await updateLog(lf.id, { format: f.key } as never); else await updateItem(item.id, { format: f.key, position_at: null } as never); })(); }}>{f.label}</button>)}
         </span>
       </ListRow>
     );
@@ -936,20 +943,20 @@ export default function MovieCard({ game, book, openPast, itemId, onPrev, onNext
                     
                     <span className="muted tiny">{editLog === l.id ? 'Done' : 'Edit'}</span>
                   </button>
-                  <button className={'rew-toggle' + (l.rewatch ? ' on' : '')} aria-pressed={l.rewatch} aria-label={l.rewatch ? 'Marked as ' + W.rewatch.toLowerCase() + ' — tap to unmark' : 'Mark this ' + W.viewing + ' as a ' + W.rewatch.toLowerCase()} onClick={guard(async () => { await updateLog(l.id, { rewatch: !l.rewatch }); })}>{EYE_PLUS}</button>
+                  <button className={'rew-toggle' + (l.rewatch ? ' on' : '')} aria-pressed={l.rewatch} aria-label={l.rewatch ? 'Marked as ' + W.rewatch.toLowerCase() + ' — tap to unmark' : 'Mark this ' + W.viewing + ' as a ' + W.rewatch.toLowerCase()} onClick={() => { const v = !l.rewatch; setLogs((ls) => ls.map((y) => (y.id === l.id ? { ...y, rewatch: v } : y))); guard(async () => { await updateLog(l.id, { rewatch: v }); })(); }}>{EYE_PLUS}</button>
                   {l.dropped ? <span className="pill" style={{ background: DROPPED_COLOR, color: '#fff' }}>Dropped</span> : x && <span className="pill" style={{ background: x.color, color: '#17161A' }}>{x.label}</span>}
                   <ScoreRing value={l.score} scale={scale} size={32} fontSize={12} />
                   <button className="del-x" aria-label="Delete this viewing" onClick={() => setDelView(l.id)}><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
                 </div>
                 {editLog === l.id && (
                   <div className="view-edit">
-                    <RatingTiles value={l.tier} onPick={(v) => guard(async () => { await updateLog(l.id, { tier: v }); })()} />
+                    <RatingTiles value={l.tier} onPick={(v) => { setLogs((ls) => ls.map((y) => (y.id === l.id ? { ...y, tier: v } : y))); guard(async () => { await updateLog(l.id, { tier: v }); })(); }} />
                     <div className="score-row">
                       <ScoreStepper size="sm" label="Score" value={l.score} scale={scale} onChange={(st) => { setLogs((ls) => ls.map((y) => (y.id === l.id ? { ...y, score: st } : y))); updateLog(l.id, { score: st }).then(onChanged); }} />
                     </div>
                     <div className="score-row">
                       <label htmlFor={'vd-' + l.id} className="small strong">{W.doneOn}</label>
-                      <DateField id={'vd-' + l.id} label={W.doneOn} value={localDay(l.watched_at)} onChange={(d) => guard(async () => { await updateLog(l.id, { watched_at: withLocalDay(l.watched_at, d) }); })()} />
+                      <DateField id={'vd-' + l.id} label={W.doneOn} value={localDay(l.watched_at)} onChange={(d) => { const at = withLocalDay(l.watched_at, d); setLogs((ls) => ls.map((y) => (y.id === l.id ? { ...y, watched_at: at } : y))); guard(async () => { await updateLog(l.id, { watched_at: at }); })(); }} />
                     </div>
                   </div>
                 )}

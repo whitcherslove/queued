@@ -37,10 +37,15 @@ export async function applyEpisodeMarks(item: LibItem, t: Title, eps: SeasonEps[
     const covered = item.rewatch ? new Set<number>() : coveredSeasons(t, logs.filter((l) => !l.dropped));
     const newOnes = p.doneSeasons.filter((n) => !covered.has(n));
     const whole = planOf(item) === null && isEnded(t) && covered.size === 0;
-    const tier = whole ? (item.rewatch ? ov.run_tier ?? null : (item as LibItem & { tier?: string | null }).tier ?? null) : null;
-    const score = whole ? (item.rewatch ? ov.run_score ?? null : item.score ?? null) : null;
-    // written once on the server: a double tap, Home + card or two phones can't make a second entry
-    await addShowLog(item.id, { ...logScope(whole ? null : newOnes.length ? newOnes : p.doneSeasons), watched_at: p.lastSeen ?? now, tier, score, rewatch: !!item.rewatch } as Partial<ItemLog>);
+    const scope = whole ? null : newOnes.length ? newOnes : p.doneSeasons;
+    // a rewatch: its overall rating (My take while rewatching) is the rating of this viewing, whatever it covered;
+    // a first watch: the whole show → your overall rating; a season or a few → none here (each season keeps its own)
+    const carries = item.rewatch || whole;
+    const tier = carries ? (item.rewatch ? ov.run_tier ?? null : (item as LibItem & { tier?: string | null }).tier ?? null) : null;
+    const score = carries ? (item.rewatch ? ov.run_score ?? null : item.score ?? null) : null;
+    // written once on the server: a double tap, Home + card or two phones can't make a second entry.
+    // An entry for one season with no rating given takes that season's rating of this viewing (rated before it was finished).
+    await addShowLog(item.id, { ...logScope(scope), watched_at: p.lastSeen ?? now, tier, score, rewatch: !!item.rewatch } as Partial<ItemLog>);
     // a finished rewatch's rating becomes the show's latest; the stand-in goes away
     const rest = { ...((item.overrides as Record<string, unknown>) ?? {}) }; const hadRun = 'run_tier' in rest || 'run_score' in rest; delete rest.run_tier; delete rest.run_score;
     await updateItem(item.id, { status: 'done', up_next: false, rewatch: false, ...(item.rewatch && (ov.run_tier || ov.run_score != null) ? { tier: ov.run_tier ?? null, score: ov.run_score ?? null } : {}), ...(hadRun ? { overrides: rest } : {}) } as never);

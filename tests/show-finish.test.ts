@@ -55,4 +55,39 @@ describe('finishing a season of a running show', () => {
     await applyEpisodeMarks(item(), title('Returning Series'), eps, [], oldLogs, [{ season: 3, episode: 1 }], true);
     expect(calls.filter((c) => c.fn === 'addShowLog')).toHaveLength(0);
   });
+
+  // ---------- rewatch: My take of the rewatch is the rating of this viewing ----------
+  const rewatchMarks = [1, 2, 3].flatMap((s) => [seen(s, 1), seen(s, 2)]).slice(0, 5);
+  const ov = { run_tier: 'ten', run_score: 5, poster_url: 'x' };
+
+  it('a rewatch of a running show (seasons 1–3) carries its My take into the entry and becomes the show’s My take', async () => {
+    const it = item({ rewatch: true, plan_seasons: [1, 2, 3], plan_from: 1, plan_to: 3, run_started_at: '2026-12-01T00:00:00Z', tier: 'fine', score: 3, overrides: ov } as Partial<LibItem>);
+    const r = await applyEpisodeMarks(it, title('Returning Series'), eps, rewatchMarks, oldLogs, [{ season: 3, episode: 2 }], true);
+    expect(r.finished).toBe(true);
+    const add = calls.find((c) => c.fn === 'addShowLog')!.args[1];
+    expect(add).toMatchObject({ scope: 'seasons', seasons: [1, 2, 3], tier: 'ten', score: 5, rewatch: true });
+    const up = calls.find((c) => c.fn === 'updateItem')!.args[1] as Record<string, unknown>;
+    expect(up).toMatchObject({ status: 'done', rewatch: false, tier: 'ten', score: 5 });
+    expect(up.overrides).toEqual({ poster_url: 'x' });   // the stand-in is gone, the rest of overrides stays
+  });
+
+  it('a one-season rewatch also carries the rewatch rating (the server keeps the season’s own one if it has it)', async () => {
+    const it = item({ rewatch: true, plan_seasons: [3], plan_from: 3, plan_to: 3, run_started_at: '2026-12-01T00:00:00Z', overrides: ov } as Partial<LibItem>);
+    await applyEpisodeMarks(it, title('Returning Series'), eps, [seen(3, 1)], oldLogs, [{ season: 3, episode: 2 }], true);
+    expect(calls.find((c) => c.fn === 'addShowLog')!.args[1]).toMatchObject({ seasons: [3], tier: 'ten', score: 5, rewatch: true });
+  });
+
+  it('a rewatch with no My take yet: the entry is unrated and the show keeps its earlier My take', async () => {
+    const it = item({ rewatch: true, plan_seasons: [1, 2, 3], plan_from: 1, plan_to: 3, run_started_at: '2026-12-01T00:00:00Z', tier: 'fine', score: 3, overrides: {} } as Partial<LibItem>);
+    await applyEpisodeMarks(it, title('Returning Series'), eps, rewatchMarks, oldLogs, [{ season: 3, episode: 2 }], true);
+    expect(calls.find((c) => c.fn === 'addShowLog')!.args[1]).toMatchObject({ tier: null, score: null, rewatch: true });
+    const up = calls.find((c) => c.fn === 'updateItem')!.args[1] as Record<string, unknown>;
+    expect(up.tier).toBeUndefined(); expect(up.score).toBeUndefined();
+  });
+
+  it('a first watch of several seasons of a running show still writes no overall rating (seasons are rated one by one)', async () => {
+    const all = [1, 2, 3].flatMap((s) => [seen(s, 1), seen(s, 2)]).slice(0, 5);
+    await applyEpisodeMarks(item({ plan_seasons: [1, 2, 3], plan_from: 1, plan_to: 3, tier: 'awesome', score: 4 } as Partial<LibItem>), title('Returning Series'), eps, all, [], [{ season: 3, episode: 2 }], true);
+    expect(calls.find((c) => c.fn === 'addShowLog')!.args[1]).toMatchObject({ seasons: [1, 2, 3], tier: null, score: null });
+  });
 });
