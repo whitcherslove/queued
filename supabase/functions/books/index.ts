@@ -168,6 +168,8 @@ async function findOnHardcover(title: string, author: string, year: number | nul
 
 // ---------- details → titles ----------
 const SRC: Record<string, string> = { hc: 'hardcover', ol: 'openlibrary', gb: 'google' };
+/** Saved on a title by other functions (AI checks, Steam): kept when the title is fetched again. */
+const KEEP_DATA = ['content_ai', 'deck_ai', 'steam_appid'];
 async function details(db: any, ref: string, force = false, raw = false): Promise<any> {
   const [p, id] = [ref.slice(0, 2), ref.slice(3)];
   const source = SRC[p]; if (!source || !id) throw new Error('Unknown book reference ' + ref);
@@ -229,6 +231,8 @@ async function details(db: any, ref: string, force = false, raw = false): Promis
     directors: row.authors, genres: row.genres, overview: row.overview, poster_url: row.poster, backdrop_url: null, metascore: null, imdb_rating: null,
     data: row.data, fetched_at: new Date().toISOString()
   };
+  // what other parts of the app saved on this book (the AI content check) isn't lost when the book is fetched again
+  for (const k of KEEP_DATA) if (cached?.data?.[k] !== undefined && (full.data as any)[k] === undefined) (full.data as any)[k] = cached.data[k];
   // found in Open Library / Google Books: try to find the same book in Hardcover and use that (remembered for next time)
   if (p !== 'hc' && !raw) {
     const hcRef = await findOnHardcover(row.title, row.authors?.[0] ?? '', row.year).catch(() => null);

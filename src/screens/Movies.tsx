@@ -255,7 +255,7 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
   // games: search all your games (Console, PC and Retro), not only this section
   const libMatches = useMemo(() => matchLibrary(isGame ? allGames : items, q), [items, allGames, isGame, q]);
   // games: a game you have in any games section (Console, PC, Retro) is "yours", not a new result
-  const fresh = useMemo(() => newHits(hits, isGame ? allGames : items), [hits, items, allGames, isGame]);
+  const fresh = useMemo(() => newHits(hits, isGame ? allGames : items, isBook ? (id) => bookAlt.current.get(id)?.alt : undefined), [hits, items, allGames, isGame, isBook]);
   /** A game you already have (in any games section): open its card instead of adding it again. */
   const openOwnedGame = (titleId: string): boolean => {
     const own = allGames.find((i) => i.title_id === titleId);
@@ -382,8 +382,9 @@ export default function Movies({ settings, onSettings, onMenu, onBack, kind = 'm
     setAdding(h.sourceId);
     try {
       if (isGame) { const t = await ensureGame(h.sourceId, false, true); if (!openOwnedGame(t.id)) setGameAdd(t); }
-      else if (isBook) { const t = await ensureBook(h.sourceId); if (!items.some((i) => i.title_id === t.id)) setBookAdd({ t, shown: h.title, alt: bookAlt.current.get(h.sourceId)?.alt ?? null }); }
-      else { const t = await ensureTitle(kind as 'movie' | 'tv', h.sourceId); await offerAdd(t); }
+      // already yours (found under another spelling, or added a moment ago): open its card instead of adding it twice
+      else if (isBook) { const t = await ensureBook(h.sourceId); const own = items.find((i) => i.title_id === t.id); if (own) { setQ(''); setCardId(own.id); } else setBookAdd({ t, shown: h.title, alt: bookAlt.current.get(h.sourceId)?.alt ?? null }); }
+      else { const t = await ensureTitle(kind as 'movie' | 'tv', h.sourceId); const own = items.find((i) => i.title_id === t.id); if (own) { setQ(''); setCardId(own.id); } else await offerAdd(t); }
     }
     catch { setError('Couldn’t add “' + h.title + '”. Try again in a moment.'); }
     setAdding(null);

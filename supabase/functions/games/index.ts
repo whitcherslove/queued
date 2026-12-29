@@ -224,6 +224,8 @@ async function hltbOnce(name: string, year: number | null, original: string): Pr
 }
 
 // ---------- details → titles ----------
+/** What the last full refresh couldn't find (shown after "Update the info"). */
+let lastGameNotes: { metacritic: string | null; hltb: string | null } | null = null;
 async function details(db: any, igdbId: string, force = false, light = false) {
   const { data: cached } = await db.from('titles').select('*').eq('kind', 'game').eq('source', 'igdb').eq('source_id', igdbId).maybeSingle();
   const age = cached ? Date.now() - new Date(cached.fetched_at).getTime() : Infinity;
@@ -305,6 +307,17 @@ async function details(db: any, igdbId: string, force = false, light = false) {
     if ((row as any).metascore == null && cached.metascore != null) (row as any).metascore = cached.metascore;
   }
   (row as any).data = { ...(row as any).data, rawg_bg: !!rawg?.background_image || (!rawg && (cached?.data as any)?.rawg_bg) || false };
+  // a source that fails or has nothing this time never wipes what we had: Metascore, play time, the Metacritic link
+  if (cached && !light) {
+    if ((row as any).metascore == null && cached.metascore != null) (row as any).metascore = cached.metascore;
+    const d = (row as any).data, cd = (cached.data ?? {}) as any;
+    // HowLongToBeat didn't answer: keep its earlier times rather than falling back to IGDB's
+    if (cd.ttb && (!d.ttb || (d.ttb.source !== 'hltb' && cd.ttb.source === 'hltb' && hltbNote))) d.ttb = cd.ttb;
+    if (!d.mc_url && cd.mc_url) d.mc_url = cd.mc_url;
+  }
+  // what other parts of the app saved on this game (Steam Deck check, Steam app) isn't lost either
+  for (const k of ['deck_ai', 'content_ai', 'steam_appid']) if ((cached?.data as any)?.[k] !== undefined && (row as any).data[k] === undefined) (row as any).data[k] = (cached!.data as any)[k];
+  lastGameNotes = light ? null : { metacritic: mc?.score != null ? null : mcNote || 'Metacritic: no score yet', hltb: hl && (hl.main || hl.full) ? null : hltbNote || 'HowLongToBeat: no times yet' };
   const { data, error } = await db.from('titles').upsert(row, { onConflict: 'kind,source,source_id' }).select('*').single();
   if (error) throw error;
   return data;
@@ -372,7 +385,7 @@ Deno.serve(async (req) => {
       if (!q) return json({ results: [] });
       return json({ results: await search(db, q) });
     }
-    if (body.action === 'details') return json({ title: await details(db, String(body.igdbId), !!body.force, !!body.light) });
+    if (body.action === 'details') { lastGameNotes = null; const title = await details(db, String(body.igdbId), !!body.force, !!body.light); return json({ title, notes: lastGameNotes }); }
     if (body.action === 'slug') {
       const slug = String(body.slug ?? '').toLowerCase().replace(/[^a-z0-9-]/g, '');
       const [g] = slug ? await igdb(db, 'games', `fields id; where slug = "${slug}";`) : [];

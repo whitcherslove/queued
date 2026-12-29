@@ -498,13 +498,13 @@ export default function Home({ settings, onSettings, onMenu, onStats, onBack, on
         {/* Friends: the latest few events */}
         {!loading && fEvents.length > 0 && <section className="panel">
           <div className="panel-head"><span className="ph-icon"><DuoFriendsMini /></span><span>Friends</span>{onFriends && <button className="link" onClick={onFriends}>See all ›</button>}</div>
-          {fEvents.slice(0, friendsN).map((a) => { const tr = tierOf(a.tier); const who = a.name || (a.handle ? '@' + a.handle : 'Friend');
+          {fEvents.slice(0, friendsN).map((a) => { /* the whole series' rating leads when there is one */ const tr = tierOf((a.kind === 'finished' && a.show_tier) || a.tier); const who = a.name || (a.handle ? '@' + a.handle : 'Friend');
             const verb = a.kind === 'started' ? (a.section === 'books' ? 'started reading' : a.section === 'tv' || a.section === 'movies' ? 'started watching' : 'started playing')
               : a.kind === 'dropped' ? 'dropped' : a.kind === 'season_rated' ? 'rated ' + (a.seasons_label ?? 'a season') + ' of' : a.kind === 'show_rated' ? 'rated' : a.section === 'books' ? 'finished reading' : a.section === 'movies' ? 'watched' : a.section === 'tv' ? 'finished' : 'beat';
             return (
               <button key={a.id} className="fr-row" onClick={onFriends}>
                 <Avatar url={a.avatar_url} email={a.handle ?? who} size={34} />
-                <span className="grow stack-0"><span className="fr-line"><strong>{who}</strong> {verb} <strong>{a.title}</strong>{(a.kind === 'finished' || a.kind === 'started') && a.seasons_label ? ' · ' + a.seasons_label : ''}</span>
+                <span className="grow stack-0"><span className="fr-line"><strong>{who}</strong> {verb} <strong>{a.title}</strong>{(a.kind === 'finished' || a.kind === 'started') && a.seasons_label ? ' · ' + a.seasons_label : ''}{a.kind === 'finished' && a.show_tier && !a.show_single ? ' — and the whole series' : ''}</span>
                   <span className="fr-meta">{tr && <span className="tier-under" style={{ background: tr.color }}>{tr.label}</span>}<span className="muted tiny">{ago(a.created_at)}</span></span></span>
                 <Poster t={{ title: a.title, poster_url: a.poster_url }} w={34} h={50} />
               </button>

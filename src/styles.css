@@ -1431,7 +1431,7 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .bd-grid .bd-pick img { object-fit: contain; }
 .pp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: 62vh; }
 .bd-pick { border-width: 3px; }
-.pick-src { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 999px; background: rgba(11,11,16,.72); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .3px; }
+.pick-src { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 999px; background: rgba(11,11,16,.72); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .3px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-on { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 999px; background: var(--accent); color: #0B0B10; font-size: 13px; font-weight: 900; display: grid; place-items: center; }
 
 /* hero without a background: the cover a bit bigger and a bit further from the edge */
@@ -1748,3 +1748,7 @@ button:active:not(:disabled), a.tile3:active, a.btn:active, label.btn:active { t
 .nav-row .li-label { min-width: 0; }
 /* the profile list scrolls as a whole: its groups must keep their full height (in a short window they were squeezed and cut) */
 .set-me, .set-group, .set-list, .set-row { flex-shrink: 0; }
+/* feed: the last season of an ended show — the season's rating and the whole series', one per line */
+.feed-takes { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.feed-take { display: inline-flex; align-items: center; gap: 6px; }
+.feed-take > .muted:first-child { min-width: 40px; }

@@ -48,6 +48,18 @@ describe('search', () => {
     const hits = [{ sourceId: 's1', title: 'Frozen', year: 2013, releaseDate: null, posterUrl: null }, { sourceId: 's9', title: 'Frozen Fever', year: 2015, releaseDate: null, posterUrl: null }];
     expect(newHits(hits, items).map((h) => h.sourceId)).toEqual(['s9']);
   });
+
+  it('hides books you have, whichever way the search spells them', () => {
+    const book = (id: string, source: string, source_id: string, data: Record<string, unknown> = {}) => {
+      const it = lib(id, 'Book ' + id, 1); return { ...it, title: { ...it.title, kind: 'book', source, source_id, data } } as unknown as typeof it;
+    };
+    const items = [book('1', 'hardcover', '123'), book('2', 'openlibrary', 'OL9W', { hc_ref: 'hc:777' }), book('3', 'google', 'gbX')];
+    const hit = (sourceId: string) => ({ sourceId, title: sourceId, year: 2000, releaseDate: null, posterUrl: null });
+    const hits = [hit('hc:123'), hit('ol:OL9W'), hit('hc:777'), hit('gb:gbX'), hit('hc:555'), hit('hc:999')];
+    // hc:999 is the Hardcover twin of a Google book you have (the search gives that as its altRef)
+    const alt = (id: string) => (id === 'hc:999' ? 'gb:gbX' : null);
+    expect(newHits(hits, items, alt).map((h) => h.sourceId)).toEqual(['hc:555']);
+  });
 });
 
 import { diffOverrides, latestLog, merged, money, parseNum, longDate } from '../src/lib/logic';

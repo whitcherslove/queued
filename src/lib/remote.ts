@@ -264,6 +264,13 @@ export async function searchGames(q: string): Promise<GameHit[]> {
   return (data?.results ?? []) as GameHit[];
 }
 /** light = IGDB only (fast, for adding from search); the slow sources are filled in afterwards with force. */
+/** "Update the info" for a game: fetch it again and say what the sources still don't have. */
+export async function refreshGameInfo(igdbId: string): Promise<{ title: Title; notes: { metacritic: string | null; hltb: string | null } | null }> {
+  const { data, error } = await supabase.functions.invoke('games', { body: { action: 'details', igdbId, force: true } });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return { title: data.title as Title, notes: data.notes ?? null };
+}
 export async function ensureGame(igdbId: string, force = false, light = false): Promise<Title> {
   const { data, error } = await supabase.functions.invoke('games', { body: { action: 'details', igdbId, force, light } });
   if (error) throw error;

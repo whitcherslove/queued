@@ -69,7 +69,10 @@ async function telegramPost(db: any, id: string) {
   const cfg: Record<string, string> = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
   const { data: a } = await db.from('activity').select('*, title:titles(title, poster_url, backdrop_url, data)').eq('id', id).maybeSingle();
   if (!a) return { skipped: 'no event' };
-  if (a.kind === 'finished' && !a.tier) return { skipped: 'not rated yet' };
+  if (a.kind === 'finished' && !a.tier && !a.show_tier) return { skipped: 'not rated yet' };
+  // the last season of an ended show you've finished can carry the whole series' rating: that one leads (picture, phrase)
+  const series = a.kind === 'finished' && a.section === 'tv' && a.show_tier ? { tier: a.show_tier as string, score: a.show_score as number | null } : null;
+  const lead = series?.tier ?? a.tier;
   if (!['finished', 'started', 'dropped'].includes(a.kind)) return { skipped: 'not posted' };
   const { data: p } = await db.from('profiles').select('display_name, handle, avatar_url, settings, telegram_off').eq('id', a.user_id).maybeSingle();
   if (p?.telegram_off) return { skipped: 'off' };
@@ -78,7 +81,7 @@ async function telegramPost(db: any, id: string) {
   const verbDone = a.section === 'books' ? 'finished reading' : a.section === 'movies' ? 'watched' : a.section === 'tv' ? 'finished' : 'beat';
   const verbStart = a.section === 'books' ? 'started reading' : a.section === 'tv' || a.section === 'movies' ? 'started watching' : 'started playing';
   // the same phrase for the same post (an edit doesn't reshuffle it)
-  const key = a.kind === 'finished' ? a.tier : a.kind;
+  const key = a.kind === 'finished' ? lead : a.kind;
   const lines = TG_LINES[key] ?? ['Done.']; let h = 0; for (const c of id + key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const line = lines[h % lines.length];
   // details: platform / format, season, co-op friends
@@ -93,15 +96,20 @@ async function telegramPost(db: any, id: string) {
     return [addon, isGame && a.platform ? PLAT[a.platform] ?? String(a.platform).toUpperCase() : '', a.section === 'books' && a.format ? FMT[a.format] ?? '' : '', a.section === 'tv' && a.seasons_label ? a.seasons_label : '', names.length ? 'with ' + names.join(', ') : ''].filter(Boolean).map(esc).join(' · ');
   };
   const scale = (p?.settings?.scale === 10 ? 10 : 5);
-  const score = a.score != null ? (scale === 10 ? Math.round(Number(a.score) * 4) / 2 : Math.round(Number(a.score) * 2) / 2) + '/' + scale : '';
+  const fmtScore = (v: number | null | undefined) => (v != null ? (scale === 10 ? Math.round(Number(v) * 4) / 2 : Math.round(Number(v) * 2) / 2) + '/' + scale : '');
+  const score = fmtScore(a.score);
   const head = a.kind === 'finished' ? `${em} <b>${who}</b> ${verbDone} <b>${title}</b>`
     : a.kind === 'started' ? `▶️ <b>${who}</b> ${verbStart} <b>${title}</b>`
     : `🚪 <b>${who}</b> dropped <b>${title}</b>`;
   // header (with the details on the same line) → the phrase in a quote (straight, not italic) → an empty line → the rating
   const captionFor = (meta: string) => [
-    head + (meta ? ' · ' + meta : ''),
+    head + (meta ? ' · ' + meta : '') + (series && !a.show_single ? ' — and the whole series' : ''),
     `<blockquote>${esc(line)}</blockquote>`,
-    a.kind === 'finished' ? `\n${TG_EMOJI[a.tier] ?? ''} <b>${esc(TIER[a.tier] ?? a.tier)}</b>${score ? '  ·  <b>' + score + '</b>' : ''}` : ''
+    a.kind !== 'finished' ? ''
+      : series && a.show_single ? `\n${TG_EMOJI[series.tier] ?? ''} Series: <b>${esc(TIER[series.tier] ?? series.tier)}</b>${fmtScore(series.score) ? '  ·  <b>' + fmtScore(series.score) + '</b>' : ''}`
+      : series ? [a.tier ? `\nSeason: <b>${esc(TIER[a.tier] ?? a.tier)}</b>${score ? '  ·  <b>' + score + '</b>' : ''}` : '',
+          `${a.tier ? '' : '\n'}${TG_EMOJI[series.tier] ?? ''} Series: <b>${esc(TIER[series.tier] ?? series.tier)}</b>${fmtScore(series.score) ? '  ·  <b>' + fmtScore(series.score) + '</b>' : ''}`].filter(Boolean).join('\n')
+      : `\n${TG_EMOJI[a.tier] ?? ''} <b>${esc(TIER[a.tier] ?? a.tier)}</b>${score ? '  ·  <b>' + score + '</b>' : ''}`
   ].filter(Boolean).join('\n');
   // the picture: the title's image + avatar in the corner + the rating badge (or "in progress" when started)
   // your own picture from Edit details (background first, then poster) wins over the default one
@@ -111,7 +119,7 @@ async function telegramPost(db: any, id: string) {
   if (base && cfg.cloudinary_cloud) {
     let tr = 'c_scale,w_1280/';
     if (p?.avatar_url) tr += `l_fetch:${b64url(p.avatar_url)},g_north_west,x_30,y_30,w_250,h_250,c_fill,r_max/`;
-    const badge = a.kind === 'finished' ? a.tier : a.kind === 'started' ? 'in_progress' : null;
+    const badge = a.kind === 'finished' ? lead : a.kind === 'started' ? 'in_progress' : null;
     if (cfg.site_url && badge) { const size = badge === 'in_progress' ? 350 : 600; tr += `l_fetch:${b64url(cfg.site_url.replace(/\/$/, '') + '/tg/' + badge + '.png')},g_east,x_10,y_0,w_${size},h_${size},c_fit/`; }
     photo = `https://res.cloudinary.com/${cfg.cloudinary_cloud}/image/fetch/${tr}${base}`;
   }
@@ -130,15 +138,15 @@ async function telegramPost(db: any, id: string) {
     if (prev) {
       if (a.kind !== 'finished') { out.push({ chat_id, skipped: 'already posted' }); continue; }
       // already posted here: a new rating label → new picture and text; a new score only → new text
-      const r = prev.tier !== a.tier && photo
+      const r = prev.tier !== lead && photo
         ? await tgCall('editMessageMedia', { chat_id, message_id: prev.message_id, media: { type: 'photo', media: photo, caption, parse_mode: 'HTML' } })
         : await tgCall(photo ? 'editMessageCaption' : 'editMessageText', { chat_id, message_id: prev.message_id, ...(photo ? { caption } : { text: caption }), parse_mode: 'HTML' });
-      await db.from('tg_posts').update({ tier: a.tier }).eq('activity_id', id).eq('chat_id', chat_id);
+      await db.from('tg_posts').update({ tier: lead }).eq('activity_id', id).eq('chat_id', chat_id);
       out.push({ chat_id, edited: !!r.ok }); continue;
     }
     let r = photo ? await tgCall('sendPhoto', { chat_id, photo, caption, parse_mode: 'HTML' }, 2) : { ok: false };   // the picture: two tries, then text
     if (!r.ok) r = await tgCall('sendMessage', { chat_id, text: caption, parse_mode: 'HTML' });   // the picture failed → text only
-    if (r.ok) await db.from('tg_posts').upsert({ activity_id: id, chat_id, message_id: r.result.message_id, tier: a.tier });
+    if (r.ok) await db.from('tg_posts').upsert({ activity_id: id, chat_id, message_id: r.result.message_id, tier: lead });
     else if (/kicked|not a member|chat not found/i.test(String(r.description))) await db.from('tg_groups').update({ active: false }).eq('chat_id', chat_id);
     out.push({ chat_id, sent: !!r.ok, error: r.ok ? undefined : r.description });
   }

@@ -38,7 +38,9 @@ export const inviteUrl = (code: string) => `${window.location.origin}/?invite=${
 
 // ---------- activity feed and a friend's summary (never their lists) ----------
 export interface Activity { id: string; user_id: string; name: string | null; handle: string | null; avatar_url: string | null; kind: 'started' | 'finished' | 'dropped' | 'season_rated' | 'show_rated';
-  section: string; seasons_label: string | null; season: number | null; tier: string | null; score: number | null; platform: string | null; format: string | null; created_at: string;
+  section: string; seasons_label: string | null; season: number | null; tier: string | null; score: number | null;
+  /** the last season of an ended show you finished: the whole series' rating (My take); one-season show → only this one */
+  show_tier?: string | null; show_score?: number | null; show_single?: boolean; platform: string | null; format: string | null; created_at: string;
   title_id: string; title: string; poster_url: string | null; year: number | null; mine?: boolean; coop_names?: string[] | null; can_delete?: boolean; reactions?: { emoji: string; count: number; mine: boolean }[] }
 export async function activityFeed(before?: string): Promise<Activity[]> {
   const { data, error } = await supabase.rpc('activity_feed', { lim: 40, before: before ?? null });

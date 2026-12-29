@@ -5,7 +5,7 @@ import { DROPPED_COLOR, PICK_TIERS, TIERS, displayScore, imdbColor, metascoreCol
 import { needsRefresh, diffOverrides, latestLog, localDay, withLocalDay, longDate, metacriticSearch, merged, money, nextPosition, parseNum, releaseText, runtimeText, addonOf } from '../lib/logic';
 import { shortCountries } from '../lib/logic';
 import {
-  type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, refreshTitleInfo, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
+  type Owned, checkBookContent, checkDeck, translateText, bookImages, ensureBook, findOwnedBooks, estimateProgress, findOwnedGames, gameImages, ensureGame, refreshTitleInfo, refreshGameInfo, addToBacklog, askAi, deleteLog, ensureTitle, ensureTitleByImdb, loadImages, uploadCover, findOwnedBySource, insertLog, loadChat, loadItem, loadItemLogs, removeFromLibrary, updateItem, updateLog
 } from '../lib/remote';
 import ScoreRing from '../components/ScoreRing';
 import { bookContentOf, deckOf, deckRates, deckSet, type BookContent, type DeckInfo } from '../components/Rows';
@@ -1123,7 +1123,10 @@ export function EditDetails({ item, onClose, onSaved, onDeleted, onRefreshed, ki
           : list.length === 0 ? <span className="muted small">No other images found.</span>
           : (() => {
               // bigger pictures, with where each one comes from; filter by source when there are several
-              const src = (b: { thumb: string; full: string }) => (b as { label?: string }).label || (kind === 'book' ? 'Edition' : item.title.source === 'tmdb' ? 'TMDB' : 'IGDB');
+              // label = "Hardcover · 1999 · English": the filter is by where it comes from (Hardcover / Google Books / Open Library);
+              // the year and language stay on the picture itself
+              const label = (b: { thumb: string; full: string }) => (b as { label?: string }).label || (kind === 'book' ? 'Edition' : item.title.source === 'tmdb' ? 'TMDB' : 'IGDB');
+              const src = (b: { thumb: string; full: string }) => label(b).split(' · ')[0];
               const sources = [...new Set(list.map(src))];
               const shown = picSrc && sources.includes(picSrc) ? list.filter((b) => src(b) === picSrc) : list;
               return <>
@@ -1132,9 +1135,9 @@ export function EditDetails({ item, onClose, onSaved, onDeleted, onRefreshed, ki
                   {sources.map((x) => <button key={x} className={'f-chip' + (picSrc === x ? ' on' : '')} onClick={() => setPicSrc(x)}>{x} · {list.filter((b) => src(b) === x).length}</button>)}
                 </div>}
                 <div className={k === 'poster' ? 'pp-grid' : 'bd-grid'}>{shown.map((b) => (
-                  <button key={b.full} className={'bd-pick' + (cur === b.full ? ' on' : '')} aria-pressed={cur === b.full} aria-label={'Use this ' + (k === 'poster' ? 'poster' : 'background') + ' from ' + src(b)} onClick={() => set(b.full)}>
+                  <button key={b.full} className={'bd-pick' + (cur === b.full ? ' on' : '')} aria-pressed={cur === b.full} aria-label={'Use this ' + (k === 'poster' ? (kind === 'book' ? 'cover' : 'poster') : 'background') + ' from ' + label(b)} onClick={() => set(b.full)}>
                     <img src={b.thumb} alt="" loading="lazy" />
-                    <span className="pick-src">{src(b)}</span>
+                    <span className="pick-src" title={label(b)}>{label(b).split(' · ').slice(1).map((x) => x.split(';')[0]).join(' · ') || label(b)}</span>
                     {cur === b.full && <span className="pick-on" aria-hidden="true">✓</span>}
                   </button>
                 ))}</div>
@@ -1159,16 +1162,26 @@ export function EditDetails({ item, onClose, onSaved, onDeleted, onRefreshed, ki
       ...(keep.overview ? { overview: keep.overview } : {}), ...(keep.pages ? { pages: keep.pages } : {}), ...(keep.audio_min ? { audio_min: keep.audio_min } : {}),
       ...(kind === 'game' && keep.dlc_hidden ? { dlc_hidden: keep.dlc_hidden } : {}), ...(kind === 'game' && (keep as { steam_appid?: number }).steam_appid !== undefined && !steamReset ? { steam_appid: (keep as { steam_appid?: number }).steam_appid } : {}), ...Object.fromEntries(Object.entries(keep as Record<string, unknown>).filter(([k]) => ['steam_complete_by', 'steam_complete_off', 'steam_hint_off'].includes(k))), /* Steam's own notes survive Save */ ...(kind === 'game' && (keep as { franchise_hidden?: string[] }).franchise_hidden ? { franchise_hidden: (keep as { franchise_hidden?: string[] }).franchise_hidden } : {}), ...((kind === 'game' || kind === 'book') && f.ttb_main && ttbN > 0 ? { ttb_main: Math.round(ttbN * 10) / 10 } : {}) } as never }); setBusy(false); onSaved();
   };
-  const refresh = async () => { setBusy(true); setNote(''); try { if (kind === 'game') await ensureGame(item.title.source_id, true); else if (kind === 'book') { const nt = await ensureBook(bookRef(item.title), true); if (nt.id !== item.title_id) await updateItem(item.id, { title_id: nt.id } as never); } else if (item.title.source === 'imdb') { await ensureTitleByImdb(item.title.source_id, true); setNote('Info updated. Your own edits are kept.'); }
+  const refresh = async () => { setBusy(true); setNote(''); try {
+    const ov = (item.overrides ?? {}) as Record<string, unknown>;
+    const ownNote = (keys: string[]) => (keys.some((k) => k in ov && ov[k] != null && ov[k] !== '') ? ' Your own numbers still show — clear them to use these.' : '');
+    if (kind === 'game') {
+      // say what came in: Metascore and the HowLongToBeat time — or that the sites don't have them yet
+      const { title: nt, notes } = await refreshGameInfo(item.title.source_id);
+      const ttb = (nt.data as { ttb?: { main?: number | null; source?: string } | null } | null)?.ttb;
+      const got = [nt.metascore != null ? 'Metascore ' + nt.metascore : 'no Metascore yet', ttb?.main ? (ttb.source === 'hltb' ? 'HowLongToBeat ' : 'IGDB ') + ttb.main + ' h' : 'no play time yet'].join(' · ');
+      setNote('Updated: ' + got + '.' + ownNote(['metascore', 'ttb_main']) + (notes?.metacritic && nt.metascore == null ? ' (' + notes.metacritic + ')' : ''));
+    } else if (kind === 'book') {
+      const nt = await ensureBook(bookRef(item.title), true); if (nt.id !== item.title_id) await updateItem(item.id, { title_id: nt.id } as never);
+      const d = (nt.data ?? {}) as { rating?: number | null; pages?: number | null };
+      setNote('Updated: ' + [d.rating ? 'Hardcover ★ ' + Number(d.rating).toFixed(1) : 'no Hardcover rating yet', d.pages ? d.pages + ' pages' : 'no page count'].join(' · ') + '.' + ownNote(['pages']));
+    } else if (item.title.source === 'imdb') { await ensureTitleByImdb(item.title.source_id, true); setNote('Info updated. Your own edits are kept.'); }
     else {
       // movies and shows: say what came in and what the sources don't have yet
       const { title: nt, notes } = await refreshTitleInfo(kind, item.title.source_id);
-      const ov = (item.overrides ?? {}) as Record<string, unknown>;
       const got = [nt.metascore != null ? 'Metascore ' + nt.metascore : 'no Metascore yet', nt.imdb_rating != null ? 'IMDb ' + nt.imdb_rating : 'no IMDb rating yet'].join(' · ');
-      const mine = ('metascore' in ov && ov.metascore != null) || ('imdb_rating' in ov && ov.imdb_rating != null) ? ' Your own numbers still show — clear them to use these.' : '';
-      setNote('Updated: ' + got + '.' + mine + (notes?.metacritic && nt.metascore == null ? ' (' + notes.metacritic + ')' : ''));
+      setNote('Updated: ' + got + '.' + ownNote(['metascore', 'imdb_rating']) + (notes?.metacritic && nt.metascore == null ? ' (' + notes.metacritic + ')' : ''));
     }
-    if (kind === 'game' || kind === 'book' || item.title.source === 'imdb') setNote((n) => n || 'Info updated. Your own edits are kept.');
     onRefreshed?.(); } catch { setNote('Couldn’t update right now. Try again later.'); } setBusy(false); };
   const clearEdits = async () => { await updateItem(item.id, { overrides: {} }); onSaved(); };
 

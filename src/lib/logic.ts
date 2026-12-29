@@ -76,9 +76,20 @@ export function matchLibrary(items: LibItem[], q: string): LibItem[] {
   return items.filter((i) => i.title.title.toLowerCase().includes(s) || i.title.directors.some((d) => d.toLowerCase().includes(s)));
 }
 
-export function newHits(hits: SearchHit[], items: LibItem[]): SearchHit[] {
-  const owned = new Set(items.map((i) => i.title.source_id));
-  return hits.filter((h) => !owned.has(h.sourceId));
+const BOOK_PREFIX: Record<string, string> = { hardcover: 'hc', openlibrary: 'ol', google: 'gb' };
+/** Search results you don't have yet. Books are found as "hc:123" / "ol:OL1W" / "gb:abc" (and the same book under another source
+ *  as altRef); your library keeps "123" with its source — both spellings count, and the Hardcover twin of an Open Library / Google book too. */
+export function newHits(hits: SearchHit[], items: LibItem[], altOf?: (sourceId: string) => string | null | undefined): SearchHit[] {
+  const owned = new Set<string>();
+  for (const i of items) {
+    const t = i.title;
+    owned.add(t.source_id);
+    const pre = BOOK_PREFIX[t.source];
+    if (pre) owned.add(pre + ':' + t.source_id);
+    const hc = (t.data as { hc_ref?: string } | null)?.hc_ref;
+    if (hc) owned.add(hc);
+  }
+  return hits.filter((h) => { const alt = altOf?.(h.sourceId); return !owned.has(h.sourceId) && !(alt && owned.has(alt)); });
 }
 
 export function nextPosition(items: LibItem[]): number {

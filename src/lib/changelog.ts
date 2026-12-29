@@ -1,16 +1,25 @@
 /** What's new — one entry per version, newest first. Shown once after an update (only the entries you haven't seen). */
-export const APP_VERSION = '4.36';
+export const APP_VERSION = '4.37';
 export interface ChangeItem { icon: string; title: string; text: string }
 export interface ChangeEntry { version: string; title: string; items: ChangeItem[] }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '4.37',
+    title: 'The whole series',
+    items: [
+      { icon: '🏁', title: 'Your verdict on the whole show', text: 'Finished a show that has ended? Your My take now joins the last season’s post — in the feed and in Telegram: “finished · Season 4 — and the whole series”, with both ratings. The Telegram picture shows the series rating.' },
+      { icon: '🔎', title: 'Search without repeats', text: 'Books you already have no longer show up again in search results, and tapping something you have opens its card.' }
+    ]
+  },
   {
     version: '4.36',
     title: 'Snappier',
     items: [
       { icon: '⚡', title: 'Opens at once', text: 'Queued now opens on what you saw last time and freshens it up in the background — no waiting on an empty screen.' },
       { icon: '📺', title: 'Show cards in one go', text: 'A show’s card appears whole, like a movie’s, instead of filling in bit by bit. Switches and ratings in cards change the moment you tap them.' },
-      { icon: '🔄', title: '“Update the info” says what it found', text: 'In Edit details it now refreshes the card and tells you the Metascore and IMDb rating it got — or that the sites don’t have them yet. A new show’s Metascore is also looked up on its season page.' }
+      { icon: '🔄', title: '“Update the info” says what it found', text: 'In Edit details it now refreshes the card and tells you what it got — Metascore and IMDb for movies and shows, Metascore and play time for games, rating and pages for books — or that the sites don’t have them yet. A failed check never wipes what was there.' },
+      { icon: '📚', title: 'Tidier cover picker', text: 'Book covers are filtered by where they come from (Hardcover, Google Books, Open Library); the year and language are on each cover. Backgrounds show whole while you choose.' }
     ]
   },
   {
